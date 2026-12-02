@@ -8,6 +8,7 @@ import com.yoruc.mangacracker.gif.FileFrames
 import com.yoruc.mangacracker.gif.GifCancelled
 import com.yoruc.mangacracker.gif.GifMaker
 import com.yoruc.mangacracker.gif.GifOptions
+import com.yoruc.mangacracker.gif.GifSize
 import com.yoruc.mangacracker.gif.PickedFrames
 import com.yoruc.mangacracker.gif.keptFrames
 import com.yoruc.mangacracker.gif.Resample
@@ -97,10 +98,12 @@ object GifClip {
         try {
             val job = currentCoroutineContext()[Job]
             val keepFps = keepFps(req.opts)
-            val same = strip != null && strip.startMs == req.startMs && strip.endMs == req.endMs && strip.keepFps == keepFps
+            // the strip's frames are kept at 640 px: the 480p / 720p sizes read the clip again at their size
+            val same = strip != null && strip.startMs == req.startMs && strip.endMs == req.endMs && strip.keepFps == keepFps &&
+                !req.opts.size.keepsPicture
             val frames = if (same) strip!!.frames else {
                 val cut = clip(ctx, src, stream, videoHeight, req.startMs, req.endMs, progress)
-                withContext(Dispatchers.Default) { read(cut, File(dir, "frames.bin"), keepFps, progress) { job?.isActive == false } }
+                withContext(Dispatchers.Default) { read(cut, File(dir, "frames.bin"), keepFps, progress, req.opts.size) { job?.isActive == false } }
             }
             try {
                 val picked = if (req.cut.isEmpty()) frames else {
@@ -109,11 +112,13 @@ object GifClip {
                     PickedFrames(frames, keep)
                 }
                 val r = withContext(Dispatchers.Default) {
-                    GifMaker(picked, req.opts).apply { this.progress = progress; cancelled = { job?.isActive == false } }.make()
+                    GifMaker(picked, req.opts).apply { this.progress = progress; cancelled = { job?.isActive == false }; workDir = dir }.make()
                 }
                 dir.listFiles { f -> f.name.startsWith("gif_") }?.forEach { it.delete() }
-                val out = File(dir, "gif_${System.currentTimeMillis()}.gif").apply { writeBytes(r.bytes) }
-                return GifDone(out, r.bytes.size.toLong(), r.width, r.height, r.durationMs, r.fps)
+                val out = File(dir, "gif_${System.currentTimeMillis()}.gif")
+                val bytes = r.size
+                r.moveTo(out)
+                return GifDone(out, bytes, r.width, r.height, r.durationMs, r.fps)
             } finally { if (!same) frames.close() }
         } catch (e: GifCancelled) {
             throw CancellationException("cancelled")
@@ -134,7 +139,9 @@ object GifClip {
      * The clip's frames (at most [keepFps] a second: 60 fps is halved for 30), shrunk to [WORK_LONG] on the long side,
      * or less when a long clip would pass [FRAMES_BUDGET], into a cache file.
      */
-    private suspend fun read(file: File, store: File, keepFps: Double, progress: (String, Float) -> Unit, cancelled: () -> Boolean): FileFrames {
+    private suspend fun read(
+        file: File, store: File, keepFps: Double, progress: (String, Float) -> Unit, size: GifSize? = null, cancelled: () -> Boolean,
+    ): FileFrames {
         val mmr = MediaMetadataRetriever()
         var frames: FileFrames? = null
         try {
@@ -160,7 +167,8 @@ object GifClip {
                         val fs = frames ?: run {
                             val kept = (count + step - 1) / step
                             val budget = Math.sqrt(FRAMES_BUDGET / 3.0 / kept / (w.toDouble() * h))
-                            val scale = minOf(1.0, WORK_LONG.toDouble() / maxOf(w, h), budget)
+                            val long = maxOf(WORK_LONG, size?.longFor(w, h) ?: 0)
+                            val scale = minOf(1.0, long.toDouble() / maxOf(w, h), budget)
                             FileFrames(store, maxOf(2, (w * scale).roundToInt()), maxOf(2, (h * scale).roundToInt()), srcFps / step)
                         }.also { frames = it }
                         val px = IntArray(w * h)

@@ -6,15 +6,30 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-/** Size choice: the file is made to fit [maxBytes]; [maxWidth] / [fps] are where the fitting starts. */
-enum class GifSize(val label: String, val maxBytes: Long, val maxWidth: Int, val fps: Int) {
+/**
+ * Size choice: the file is made to fit [maxBytes]; [maxWidth] (long side) / [fps] are where the fitting starts.
+ * The "p" sizes keep [short] px on the short side (480p = 854 x 480 for a 16:9 video) and fit the file by frame
+ * rate / colours only: the picture never gets smaller, the file may end up a little over [maxBytes].
+ */
+enum class GifSize(val label: String, val maxBytes: Long, val maxWidth: Int, val fps: Int, val short: Int = 0) {
     TINY("Tiny", 2_000_000, 360, 20),
     SMALL("Small", 5_000_000, 480, 25),
     BIG("Big", 10_000_000, 640, 30),
+    P480("480p", 20_000_000, 854, 30, 480),
+    P720("720p", 40_000_000, 1280, 30, 720);
+
+    val keepsPicture get() = short > 0
+
+    /** Long side of the GIF for a [w] x [h] picture (never bigger than it). */
+    fun longFor(w: Int, h: Int): Int {
+        val full = maxOf(w, h)
+        if (short <= 0) return minOf(maxWidth, full)
+        return minOf(full, ceil(short.toDouble() * full / minOf(w, h).coerceAtLeast(1) - 0.01).toInt())
+    }
 }
 
 /** [fps] = frames per second the user picked (0 = the size's own, lowered if needed to fit). */
-data class GifOptions(val speed: Float = 1f, val pingPong: Boolean = false, val size: GifSize = GifSize.SMALL, val fps: Int = 0)
+data class GifOptions(val speed: Float = 1f, val pingPong: Boolean = false, val size: GifSize = GifSize.P480, val fps: Int = 0)
 
 /** Frame-rate choices, 0 = auto (GIF delays are in 1/100 s, so 50 is the most a GIF can really play). */
 val GIF_FPS = listOf(0, 24, 30, 50)
@@ -61,10 +76,20 @@ data class GifParams(
     val interpolate: Boolean = true,
 )
 
+/** A made GIF: [file] is a temp file the caller moves or deletes. */
 class GifResult(
-    val bytes: ByteArray, val width: Int, val height: Int, val frames: Int, val durationMs: Long, val fps: Double,
+    val file: java.io.File, val width: Int, val height: Int, val frames: Int, val durationMs: Long, val fps: Double,
     val params: GifParams, val tries: Int, val inBetweens: Int, val fallbacks: Int,
-)
+) {
+    val size: Long get() = file.length()
+    /** The whole file in memory (tests, small GIFs). */
+    val bytes: ByteArray get() = file.readBytes()
+
+    /** Moves the GIF to [out] (replacing it). */
+    fun moveTo(out: java.io.File) {
+        java.nio.file.Files.move(file.toPath(), out.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    }
+}
 
 class GifCancelled : RuntimeException("cancelled")
 
@@ -76,6 +101,8 @@ class GifCancelled : RuntimeException("cancelled")
  */
 class GifMaker(private val src: FrameSource, private val opts: GifOptions) {
     var progress: (String, Float) -> Unit = { _, _ -> }
+    /** Where each try's GIF is written (the temp folder: the app's cache on the phone). */
+    var workDir: java.io.File? = null
     var cancelled: () -> Boolean = { false }
 
     private val n = src.count
@@ -115,7 +142,8 @@ class GifMaker(private val src: FrameSource, private val opts: GifOptions) {
     /** Key frames for slow motion: the first frame of each drawing, and the last one of a long hold. */
     fun keys(): IntArray {
         analyse()
-        val maxHold = maxOf(2, (src.fps / 8).roundToInt())
+        // a pause only when a drawing stays ~1/3 s (anime drawn on threes / fours moves on: no stall then a jump)
+        val maxHold = maxOf(4, (src.fps * 0.3).roundToInt())
         val out = ArrayList<Int>()
         var runStart = 0
         for (i in 0 until n) {
@@ -166,8 +194,8 @@ class GifMaker(private val src: FrameSource, private val opts: GifOptions) {
             val a = keys[j]; val b = keys[j + 1]
             val t = ((sp - a) / (b - a)).toFloat()
             picks += when {
-                t < 0.08f -> Pick(a)
-                t > 0.92f -> Pick(b)
+                t < 0.03f -> Pick(a)
+                t > 0.97f -> Pick(b)
                 else -> Pick(a, b, t)
             }
         }
@@ -183,12 +211,12 @@ class GifMaker(private val src: FrameSource, private val opts: GifOptions) {
     fun make(): GifResult {
         val size = opts.size
         val fixed = opts.fps > 0
-        val full = maxOf(src.width, src.height)
-        var long = minOf(size.maxWidth, full)
+        val keep = size.keepsPicture
+        var long = size.longFor(src.width, src.height)
         var fpsCap = if (fixed) opts.fps else size.fps
         var colours = 256
         var threshold = 6
-        var minLong = minOf(long, (size.maxWidth * 0.75).toInt())
+        var minLong = if (keep) long else minOf(long, (size.maxWidth * 0.75).toInt())
         val target = size.maxBytes * 0.9
         guess(GifParams(long, fpsCap, colours, threshold))?.let { first ->
             var est = first
@@ -196,9 +224,10 @@ class GifMaker(private val src: FrameSource, private val opts: GifOptions) {
             if (est > target * 1.25) threshold = 10
             if (!fixed && est > target / 0.45) {
                 // far too big: fewer frames first (down to 15 fps), the picture shrinks for the rest
-                val f = maxOf(15, (fpsCap * sqrt(target / est / 0.45)).toInt())
+                val f = maxOf(if (keep) 20 else 15, (fpsCap * sqrt(target / est / 0.45)).toInt())
                 est *= f.toDouble() / fpsCap; fpsCap = f
             }
+            if (keep) return@let
             // the file shrinks slower than the picture (detail packs closer), so guess again at the new size and
             // correct by the slope the two guesses show
             val l1 = (long * Math.pow(target / est, 1 / 1.6)).toInt().coerceIn(minOf(200, long), long)
@@ -208,15 +237,20 @@ class GifMaker(private val src: FrameSource, private val opts: GifOptions) {
             minLong = minOf(minLong, long)
         }
         var last: GifResult? = null
+        try {
         for (tryNo in 1..10) {
+            last?.file?.delete(); last = null   // a try that was too big: only its size is needed now
             val r = encodeSafe(GifParams(long, fpsCap, colours, threshold), tryNo)
             last = r
-            if (r.bytes.size <= size.maxBytes) return r
-            val ratio = size.maxBytes.toDouble() / r.bytes.size
+            if (r.size <= size.maxBytes) return r
+            val ratio = size.maxBytes.toDouble() / r.size
             when {
-                ratio > 0.8 && threshold < 10 -> threshold = 10
-                ratio > 0.9 && colours > 160 -> colours = 160
+                (ratio > 0.8 || keep) && threshold < 10 -> threshold = 10
+                (ratio > 0.9 || keep) && colours > 160 -> colours = 160
                 long > minLong -> long = maxOf(minLong, (long * sqrt(ratio) * 0.97).toInt())
+                // 480p / 720p: the picture and at least 20 fps stay (smooth), the file may end up over the target
+                keep && !fixed && fpsCap > 20 -> fpsCap = maxOf(20, (fpsCap * ratio * 0.97).toInt())
+                keep -> return r
                 !fixed && fpsCap > 15 -> fpsCap = maxOf(15, (fpsCap * ratio * 0.97).toInt())
                 long > 200 -> long = maxOf(200, (long * sqrt(ratio) * 0.95).toInt())
                 !fixed && fpsCap > 10 -> fpsCap = 10
@@ -226,6 +260,7 @@ class GifMaker(private val src: FrameSource, private val opts: GifOptions) {
             }
         }
         return last!!
+        } catch (e: Throwable) { last?.file?.delete(); throw e }
     }
 
     /**
@@ -251,7 +286,7 @@ class GifMaker(private val src: FrameSource, private val opts: GifOptions) {
                 if (k == start) one.add(idx, 4)
                 all.add(idx, 4)
             }
-            val a = one.finish().size.toDouble(); val b = all.finish().size.toDouble()
+            val a = one.finish().toDouble(); val b = all.finish().toDouble()
             whole += a; change += (b - a) / (len - 1)
             progress("Sizing it up", (r + 1f) / runs)
         }
@@ -298,9 +333,13 @@ class GifMaker(private val src: FrameSource, private val opts: GifOptions) {
         val key = listOf(dw, dh, p.fpsCap, p.colours, p.dither, p.interpolate)
         lastMade?.takeIf { it.key == key }?.let { m ->
             progress(label, 0.9f)
-            val out = FrameWriter(dw, dh, m.pal, p.threshold)
-            for ((k, f) in m.frames.withIndex()) out.add(f, delays[k])
-            return GifResult(out.finish(), dw, dh, out.written, delays.sum() * 10L, fps, p, tryNo, m.inBetweens, m.fallbacks)
+            val file = newFile()
+            try {
+                val out = FrameWriter(dw, dh, m.pal, p.threshold, file)
+                for ((k, f) in m.frames.withIndex()) out.add(f, delays[k])
+                out.finish()
+                return GifResult(file, dw, dh, out.written, delays.sum() * 10L, fps, p, tryNo, m.inBetweens, m.fallbacks)
+            } catch (e: Throwable) { file.delete(); throw e }
         }
         lastMade = null
 
@@ -314,7 +353,9 @@ class GifMaker(private val src: FrameSource, private val opts: GifOptions) {
         val made = HashMap<Pick, ByteArray>()
         val keepMade = !lowMemory && bytes <= minOf(150_000_000L, keepBudget())
         val all = if (keepAll) ArrayList<ByteArray>(picks.size) else null
-        val out = FrameWriter(dw, dh, pal, p.threshold)
+        val file = newFile()
+        try {
+        val out = FrameWriter(dw, dh, pal, p.threshold, file)
         var inBetweens = 0; var fallbacks = 0
         for ((k, pk) in picks.withIndex()) {
             check()
@@ -327,9 +368,13 @@ class GifMaker(private val src: FrameSource, private val opts: GifOptions) {
             out.add(idx, delays[k]); all?.add(idx)
             progress(label, k.toFloat() / picks.size)
         }
+        out.finish()
         if (all != null) lastMade = Made(key, pal, all, inBetweens, fallbacks)
-        return GifResult(out.finish(), dw, dh, out.written, delays.sum() * 10L, fps, p, tryNo, inBetweens, fallbacks)
+        return GifResult(file, dw, dh, out.written, delays.sum() * 10L, fps, p, tryNo, inBetweens, fallbacks)
+        } catch (e: Throwable) { file.delete(); throw e }
     }
+
+    private fun newFile(): java.io.File = java.io.File.createTempFile("gif_try", ".gif", workDir?.apply { mkdirs() })
 
     /** Real frames at [dw] x [dh] (the last few kept). */
     private fun scaler(dw: Int, dh: Int): (Int) -> IntArray {
@@ -420,9 +465,10 @@ class GifMaker(private val src: FrameSource, private val opts: GifOptions) {
  * [threshold] of what is already shown counts as unchanged and stays transparent); a frame that changes nothing just
  * lengthens the one before.
  */
-class FrameWriter(private val w: Int, private val h: Int, private val pal: Palette, threshold: Int) {
-    private val bos = ByteArrayOutputStream()
-    private val gw = GifWriter(bos, w, h).apply { start(pal.rgb) }
+class FrameWriter(private val w: Int, private val h: Int, private val pal: Palette, threshold: Int, file: java.io.File? = null) {
+    /** Into [file]; without one only the size is counted (size guesses). */
+    private val sink = Counted(file?.let { java.io.BufferedOutputStream(java.io.FileOutputStream(it), 1 shl 16) })
+    private val gw = GifWriter(sink, w, h).apply { start(pal.rgb) }
     private val tr = pal.transparent
     private val nc = pal.rgb.size
     private val close = BooleanArray(nc * nc).also {
@@ -464,5 +510,14 @@ class FrameWriter(private val w: Int, private val h: Int, private val pal: Palet
 
     private fun flush() { pend?.let { gw.frame(it[0], it[1], it[2], it[3], pendPx!!, pendDelay, tr); written++ } }
 
-    fun finish(): ByteArray { flush(); pend = null; gw.finish(); return bos.toByteArray() }
+    /** Ends the GIF; its size in bytes. */
+    fun finish(): Long { flush(); pend = null; gw.finish(); sink.close(); return sink.count }
+
+    private class Counted(private val out: java.io.OutputStream?) : java.io.OutputStream() {
+        var count = 0L; private set
+        override fun write(b: Int) { out?.write(b); count++ }
+        override fun write(b: ByteArray, off: Int, len: Int) { out?.write(b, off, len); count += len }
+        override fun flush() { out?.flush() }
+        override fun close() { out?.close() }
+    }
 }
