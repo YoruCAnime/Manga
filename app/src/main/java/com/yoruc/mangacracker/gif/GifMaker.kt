@@ -209,7 +209,7 @@ class GifMaker(private val src: FrameSource, private val opts: GifOptions) {
         }
         var last: GifResult? = null
         for (tryNo in 1..10) {
-            val r = encode(GifParams(long, fpsCap, colours, threshold), tryNo)
+            val r = encodeSafe(GifParams(long, fpsCap, colours, threshold), tryNo)
             last = r
             if (r.bytes.size <= size.maxBytes) return r
             val ratio = size.maxBytes.toDouble() / r.bytes.size
@@ -270,6 +270,25 @@ class GifMaker(private val src: FrameSource, private val opts: GifOptions) {
     private class Made(val key: List<Any>, val pal: Palette, val frames: List<ByteArray>, val inBetweens: Int, val fallbacks: Int)
     private var lastMade: Made? = null
 
+    /**
+     * Set after running out of memory: finished frames are no longer kept between tries (each try makes its frames
+     * again, slower but within the heap).
+     */
+    var lowMemory = false; private set
+
+    /** Bytes of finished frames that may be kept: a fifth of the heap (40 MB of the PC app's 200 MB). */
+    private fun keepBudget() = Runtime.getRuntime().maxMemory() / 5
+
+    /** [encode]; out of memory = drop what is kept, make this try again keeping nothing. */
+    fun encodeSafe(p: GifParams, tryNo: Int = 1): GifResult = try { encode(p, tryNo) } catch (e: OutOfMemoryError) {
+        if (lowMemory) throw e
+        lowMemory = true; freeMemory()
+        encode(p, tryNo)
+    }
+
+    /** Frees everything kept for later tries (the analysis that is cheap to redo, the last try's frames). */
+    fun freeMemory() { lastMade = null; planes.clear(); flows.clear(); System.gc() }
+
     /** One encode with fixed settings. */
     fun encode(p: GifParams, tryNo: Int = 1): GifResult {
         val (dw, dh) = dims(p.long)
@@ -290,9 +309,10 @@ class GifMaker(private val src: FrameSource, private val opts: GifOptions) {
 
         // forward frames; ping-pong's way back reuses them. All of them are kept for the next try when they fit in ~100 MB.
         val forward = if (opts.pingPong) picks.size / 2 + 1 else picks.size
-        val keepAll = forward.toLong() * dw * dh <= 100_000_000L
+        val bytes = forward.toLong() * dw * dh
+        val keepAll = !lowMemory && bytes <= minOf(100_000_000L, keepBudget())
         val made = HashMap<Pick, ByteArray>()
-        val keepMade = forward.toLong() * dw * dh <= 150_000_000L
+        val keepMade = !lowMemory && bytes <= minOf(150_000_000L, keepBudget())
         val all = if (keepAll) ArrayList<ByteArray>(picks.size) else null
         val out = FrameWriter(dw, dh, pal, p.threshold)
         var inBetweens = 0; var fallbacks = 0
