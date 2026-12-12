@@ -126,8 +126,18 @@ object GifTestIo {
     }
 
     /** ffmpeg's decode of a GIF, one picture per GIF frame (null when ffmpeg is missing). */
+    /** The first ffmpeg on the PATH that really is ffmpeg (Panda3D's Python package puts a launcher named ffmpeg.exe
+     * in Python's Scripts folder: a 2013 build that takes none of today's options, -hide_banner included). */
+    private val ffmpeg: String? by lazy {
+        System.getenv("PATH").orEmpty().split(File.pathSeparator).flatMap { listOf(File(it, "ffmpeg.exe"), File(it, "ffmpeg")) }
+            .firstOrNull { c -> c.isFile && runCatching {
+                val p = ProcessBuilder(c.path, "-hide_banner", "-version").redirectErrorStream(true).start()
+                p.inputStream.bufferedReader().use { it.readLine().orEmpty() }.startsWith("ffmpeg version").also { p.waitFor() }
+            }.getOrDefault(false) }?.path
+    }
+
     fun ffmpegDecode(gif: File, w: Int, h: Int): List<IntArray>? = runCatching {
-        val p = ProcessBuilder("ffmpeg", "-v", "error", "-i", gif.path, "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "-")
+        val p = ProcessBuilder(ffmpeg ?: return null, "-v", "error", "-i", gif.path, "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "-")
             .start()
         val bytes = p.inputStream.use { it.readBytes() }; p.waitFor()
         val size = w * h * 3

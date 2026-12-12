@@ -202,13 +202,17 @@ object Motion {
      */
     fun isCut(a: Plane, b: Plane, fwd: Flow): Boolean {
         val d0 = diff(a, b)
+        return (fwd.meanErr > 12f && fwd.meanErr > 0.45f * d0) || histDiff(a, b) > 0.45f
+    }
+
+    /** Share of the picture whose brightness (32 steps) has no match in the other: ~0 one shot, > 0.45 another. */
+    fun histDiff(a: Plane, b: Plane): Float {
         val ha = IntArray(32); val hb = IntArray(32)
         for (v in a.p) ha[v shr 3]++
         for (v in b.p) hb[v shr 3]++
         var inter = 0
         for (i in 0 until 32) inter += minOf(ha[i], hb[i])
-        val hist = 1f - inter.toFloat() / a.p.size
-        return (fwd.meanErr > 12f && fwd.meanErr > 0.45f * d0) || hist > 0.45f
+        return 1f - inter.toFloat() / a.p.size
     }
 
     /**

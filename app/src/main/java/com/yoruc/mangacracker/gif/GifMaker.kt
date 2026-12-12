@@ -29,7 +29,9 @@ enum class GifSize(val label: String, val maxBytes: Long, val maxWidth: Int, val
 }
 
 /** [fps] = frames per second the user picked (0 = the size's own, lowered if needed to fit). */
-data class GifOptions(val speed: Float = 1f, val pingPong: Boolean = false, val size: GifSize = GifSize.P480, val fps: Int = 0)
+data class GifOptions(val speed: Float = 1f, val pingPong: Boolean = false, val size: GifSize = GifSize.P480, val fps: Int = 0,
+    /** Perfect loop: ends where the motion comes back to the start (see [Loop]); not with ping-pong. */
+    val loop: Boolean = false)
 
 /** Frame-rate choices, 0 = auto (GIF delays are in 1/100 s, so 50 is the most a GIF can really play). */
 val GIF_FPS = listOf(0, 24, 30, 50)
@@ -99,7 +101,11 @@ class GifCancelled : RuntimeException("cancelled")
  * and frames cropped to what changed with unchanged pixels transparent. [make] lowers colours, width and fps until the
  * file fits the chosen size.
  */
-class GifMaker(private val src: FrameSource, private val opts: GifOptions) {
+class GifMaker(frames: FrameSource, private val opts: GifOptions) {
+    /** The frames, made to loop when [GifOptions.loop] is on (the last one is then the wrap target, never shown). */
+    private val src: FrameSource = if (opts.loop && !opts.pingPong) Loop.find(frames)?.let { LoopFrames(frames, it) } ?: frames else frames
+    /** The seam the perfect loop uses (null: off, or too few frames). */
+    val loopFound: Loop.Found? get() = (src as? LoopFrames)?.loop
     var progress: (String, Float) -> Unit = { _, _ -> }
     /** Where each try's GIF is written (the temp folder: the app's cache on the phone). */
     var workDir: java.io.File? = null
@@ -141,6 +147,7 @@ class GifMaker(private val src: FrameSource, private val opts: GifOptions) {
 
     /** Key frames for slow motion: the first frame of each drawing, and the last one of a long hold. */
     fun keys(): IntArray {
+        keyList?.let { return it }
         analyse()
         // a pause only when a drawing stays ~1/3 s (anime drawn on threes / fours moves on: no stall then a jump)
         val maxHold = maxOf(4, (src.fps * 0.3).roundToInt())
@@ -153,14 +160,34 @@ class GifMaker(private val src: FrameSource, private val opts: GifOptions) {
             if (endOfRun && i - runStart >= maxHold) out += i
             else if (i == n - 1) out += i
         }
-        return out.distinct().toIntArray()
+        return out.distinct().toIntArray().also { keyList = it }
+    }
+    private var keyList: IntArray? = null
+
+    /**
+     * Key frames [a] -> [b] that don't line up are a scene cut only when the change stands far above the changes of
+     * the two key pairs before and after it (a cut is one jump in a calm stretch; fast action and a camera sliding
+     * past something near change as much on every drawing), or when the colours change wholesale. Without this,
+     * fast anime action got real frames instead of in-betweens: a stall, then a jump.
+     */
+    private fun shotChange(a: Int, b: Int, pa: Plane, pb: Plane): Boolean {
+        if (Motion.histDiff(pa, pb) > 0.45f) return true
+        val ks = keys()
+        val i = ks.indexOf(a)
+        if (i < 0 || i + 1 >= ks.size || ks[i + 1] != b) return true
+        var around = 0f
+        for (j in intArrayOf(i - 2, i - 1, i + 1, i + 2)) {
+            if (j < 0 || j + 1 >= ks.size) continue
+            around = maxOf(around, Motion.diff(plane(ks[j]), plane(ks[j + 1])))
+        }
+        return Motion.diff(pa, pb) > 1.8f * around
     }
 
     /** Motion a -> b, b -> a and whether a cut lies between them (cached for every try). */
     private fun flow(a: Int, b: Int): Triple<Flow, Flow, Boolean> = flows.getOrPut(a.toLong() * 1_000_000 + b) {
         val pa = plane(a); val pb = plane(b)
         val f = Motion.estimate(pa, pb)
-        val cut = gap(a, b) || Motion.isCut(pa, pb, f)
+        val cut = gap(a, b) || (Motion.isCut(pa, pb, f) && shotChange(a, b, pa, pb))
         Triple(f, if (cut) f else Motion.estimate(pb, pa), cut)
     }
 
@@ -181,14 +208,16 @@ class GifMaker(private val src: FrameSource, private val opts: GifOptions) {
             val even = rate / m
             if (even >= 0.8 * fpsCap || m == 1) minOf(even, fpsCap.toDouble()) else fpsCap.toDouble()
         }
-        val duration = n / rate
+        // a perfect loop's last frame is where it wraps to (the start again): not shown, only drawn towards
+        val shown = if (src is LoopFrames) n - 1 else n
+        val duration = shown / rate
         val count = maxOf(1, (duration * fps).roundToInt())
         val keys = if (slow) keys() else IntArray(0)
         val picks = ArrayList<Pick>(count)
         var j = 0
         for (k in 0 until count) {
             val sp = k * rate / fps
-            if (!slow) { picks += Pick(floor(sp + 1e-6).toInt().coerceIn(0, n - 1)); continue }
+            if (!slow) { picks += Pick(floor(sp + 1e-6).toInt().coerceIn(0, shown - 1)); continue }
             while (j + 1 < keys.size && keys[j + 1] <= sp + 1e-6) j++
             if (j + 1 >= keys.size) { picks += Pick(keys.last()); continue }
             val a = keys[j]; val b = keys[j + 1]
