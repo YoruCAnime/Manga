@@ -4,6 +4,9 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+/** the most pixels a cutout works on: ~90 MB of heap at its peak for 2.1 MP (the PC app has 320 MB in all) */
+private const val MAX_WORK = 2_400_000L
+
 /**
  * Cuts the character under a tap out of a page (rules tuned on a study of doujin, colour and manhwa pages; CLAUDE.md).
  *
@@ -24,7 +27,7 @@ class Cutter(private val nets: Nets) {
     inner class Job internal constructor(
         val px: IntArray, val pw: Int, val ph: Int,
         val box: Panels.Box,
-        private val rgb: FloatArray, val w: Int, val h: Int,
+        private val rgb: IntArray, val w: Int, val h: Int,
         private val alpha: FloatArray,
         private val labels: IntArray, private val sizes: IntArray,
         private val figure: Int,
@@ -43,7 +46,7 @@ class Cutter(private val nets: Nets) {
          * takes the whole bubble; other taps go to SAM.
          */
         fun alpha(extra: List<Point> = emptyList()): FloatArray {
-            val scratch = FloatArray(w * h)
+            val scratch = if (extra.any { !it.keep }) FloatArray(w * h) else FloatArray(0)
             val onBubble = extra.filter { !it.keep && Bubbles.removeAt(tones, w, h, scratch, it.x.toInt().coerceIn(0, w - 1), it.y.toInt().coerceIn(0, h - 1)) }
             val rest = extra - onBubble.toSet()
             val n = w * h
@@ -54,7 +57,8 @@ class Cutter(private val nets: Nets) {
                 out = if (rest.isEmpty()) st.a.copyOf() else figure(rest).also { f -> if (rest.all { it.keep }) for (i in 0 until n) f[i] = max(f[i], st.a[i]) }
                 Bubbles.clean(tones, w, h, out, strays = extra.none { it.keep })
             } else {
-                val a0 = if (rest.isEmpty()) st.a.copyOf() else figure(rest).also { f -> if (rest.all { it.keep }) for (i in 0 until n) f[i] = max(f[i], st.a[i]) }
+                // read only below, so the start figure itself (no 8 MB copy)
+                val a0 = if (rest.isEmpty()) st.a else figure(rest).also { f -> if (rest.all { it.keep }) for (i in 0 until n) f[i] = max(f[i], st.a[i]) }
                 val sam = if (rest.isEmpty()) st.sam else BooleanArray(n) { st.sam[it] || a0[it] > 0.5f }
                 val erase = Refine.textMask(tones.g, w, h, textBoxes, BooleanArray(n) { a0[it] > 0.5f })
                 out = Refine.snap(tones.g, w, h, a0, erase, sam)
@@ -80,101 +84,115 @@ class Cutter(private val nets: Nets) {
         private val start by lazy { startFigure() }
 
         private fun samWhole(x: Int, y: Int): BooleanArray {
-            val (_, maps) = nets.masks(embedding, listOf(Triple(x.toFloat(), y.toFloat(), 1)), w, h)
-            val m = maps.last()
-            return BooleanArray(m.size) { m[it] > 0f }
+            val sm = nets.masks(embedding, listOf(Triple(x.toFloat(), y.toFloat(), 1)), w, h)
+            return sm.bits(sm.size - 1)
         }
 
+        // startFigure in small steps, each its own function: a step's full-size scratch arrays are freed when it
+        // returns (one long function kept them all alive and ran the PC app out of its 200 MB heap, 2026-12-13)
         private fun startFigure(): Start {
             val n = w * h
-            val (scores, maps) = nets.masks(embedding, listOf(Triple(start0.first, start0.second, 1)), w, h)
-            val masks = maps.map { m -> BooleanArray(m.size) { m[it] > 0f } }
+            val sm = nets.masks(embedding, listOf(Triple(start0.first, start0.second, 1)), w, h)
             if (figure == 0) {
-                val k = scores.indices.maxBy { scores[it] }
-                val a = FloatArray(n) { ((maps[k][it] + 2f) / 4f).coerceIn(0f, 1f) }
+                val k = sm.scores.indices.maxBy { sm.scores[it] }
+                val a = sm.soft(k).also { m -> for (i in 0 until n) m[i] = ((m[i] + 2f) / 4f).coerceIn(0f, 1f) }
                 return Start(a, BooleanArray(n) { a[it] > 0.5f })
             }
             val c = BooleanArray(n) { labels[it] == figure }
-            var k: Int? = null
-            var sel: BooleanArray = c
-            if (!missed) {
-                k = chooseSingle(scores, masks, c)
-                if (k != null && Mask.iou(masks[k], c) < 0.85f) {
-                    val grown = Refine.dilate(masks[k], w, h, max(3f, 0.015f * diag))
-                    sel = BooleanArray(n) { c[it] && grown[it] }
-                }
-            }
+            val (k, mk) = pickStart(sm, c)
+            var sel = if (k != null) narrowed(mk, c) else c
             val a = alpha.copyOf()
             if (k != null) {
-                val sk = masks[k]
-                val selArea = sel.count { it }
-                // pieces SAM left out
-                val (ql, qs) = Refine.parts(BooleanArray(n) { c[it] && !sel[it] }, w, h)
-                val qb = Refine.boxes(ql, qs.size, w)
-                val keepQ = BooleanArray(qs.size)
-                for (q in 1 until qs.size) {
-                    if (qs[q] < 0.003f * n) { keepQ[q] = true; continue }
-                    val (qx, qy) = Refine.innerOf(ql, q, qb[q], w)
-                    val sq = samWhole(qx, qy)
-                    var all = 0; var her = 0; var beyond = 0
-                    for (i in 0 until n) if (sq[i]) { all++; if (sk[i]) her++; if (ql[i] != q) beyond++ }
-                    all = max(1, all)
-                    val other = her < 0.2f * all && (beyond >= 0.45f * all || qs[q] > 0.1f * selArea)
-                    keepQ[q] = !other
-                }
-                sel = BooleanArray(n) { sel[it] || keepQ[ql[it]] }
-                // faint parts touching her
-                val weak = Refine.open(BooleanArray(n) { alpha[it] > 0.12f && alpha[it] <= 0.5f }, w, h, 1f)
-                val (wl, ws) = Refine.parts(weak, w, h)
-                val wb = Refine.boxes(wl, ws.size, w)
-                val touch = Refine.dilate(sel, w, h, 2f)
-                val touching = BooleanArray(ws.size)
-                for (i in 0 until n) if (wl[i] != 0 && touch[i]) touching[wl[i]] = true
-                val addW = BooleanArray(ws.size)
-                for (q in 1 until ws.size) {
-                    if (ws[q] < 0.002f * n || !touching[q]) continue
-                    val (qx, qy) = Refine.innerOf(wl, q, wb[q], w)
-                    val sq = samWhole(qx, qy)
-                    var all = 0; var her = 0; var onQ = 0
-                    for (i in 0 until n) if (sq[i]) { all++; if (sk[i]) her++; if (wl[i] == q) onQ++ }
-                    if (all > 0 && her >= 0.35f * all && onQ >= 0.3f * ws[q]) addW[q] = true
-                }
-                for (i in 0 until n) if (addW[wl[i]]) { sel[i] = true; a[i] = max(a[i], 0.75f + 0.25f * a[i]) }
+                sel = keepPieces(c, sel, mk)
+                faintParts(sel, mk, a)
             }
-            // parts a bubble / text cuts off: they touch a bubble she touches and SAM puts most of them on her
-            if (textBoxes.isNotEmpty()) {
-                val bridge = Refine.textMask(tones.g, w, h, textBoxes, null)
-                val (bl, _) = Refine.parts(bridge, w, h)
-                val ring = Refine.dilate(sel, w, h, 2f)
-                val mine = HashSet<Int>()
-                for (i in 0 until n) if (ring[i] && bl[i] != 0) mine += bl[i]
-                if (mine.isNotEmpty()) {
-                    val sAll = masks[k ?: masks.lastIndex]
-                    val touchMine = Refine.dilate(BooleanArray(n) { bl[it] in mine }, w, h, 2f)
-                    val hit = BooleanArray(sizes.size); val onS = IntArray(sizes.size); val tot = IntArray(sizes.size)
-                    for (i in 0 until n) {
-                        val l = labels[i]
-                        if (l == 0 || sel[i]) continue
-                        tot[l]++; if (sAll[i]) onS[l]++; if (touchMine[i]) hit[l] = true
-                    }
-                    for (i in 0 until n) { val l = labels[i]; if (l != 0 && !sel[i] && tot[l] >= minPart && hit[l] && onS[l] >= 0.6f * tot[l]) sel[i] = true }
-                }
-            }
-            val samSel = masks[k ?: masks.lastIndex].takeIf { k != null } ?: sel
+            if (textBoxes.isNotEmpty()) bubbleSplit(sel, mk)
+            val samSel = if (k != null) mk else sel
             for (i in 0 until n) if (!sel[i]) a[i] = 0f
             return Start(a, BooleanArray(n) { samSel[it] || sel[it] })
         }
 
+        /** SAM's pick for the start tap and the one mask kept of its 4 (its whole-object mask when it has no pick) */
+        private fun pickStart(sm: SamMaps, c: BooleanArray): Pair<Int?, BooleanArray> {
+            val masks = (0 until sm.size).map { sm.bits(it) }
+            val k = if (missed) null else chooseSingle(sm.scores, masks, c)
+            return k to masks[k ?: masks.lastIndex]
+        }
+
+        /** the anime-seg part narrowed to SAM's (grown) mask when they disagree */
+        private fun narrowed(mk: BooleanArray, c: BooleanArray): BooleanArray {
+            if (Mask.iou(mk, c) >= 0.85f) return c
+            val grown = Refine.dilate(mk, w, h, max(3f, 0.015f * diag))
+            return BooleanArray(w * h) { c[it] && grown[it] }
+        }
+
+        /** pieces SAM left out come back unless a SAM tap on them selects something bigger that is not her */
+        private fun keepPieces(c: BooleanArray, sel: BooleanArray, sk: BooleanArray): BooleanArray {
+            val n = w * h
+            val selArea = sel.count { it }
+            val (ql, qs) = Refine.parts(BooleanArray(n) { c[it] && !sel[it] }, w, h)
+            val qb = Refine.boxes(ql, qs.size, w)
+            val keepQ = BooleanArray(qs.size)
+            for (q in 1 until qs.size) {
+                if (qs[q] < 0.003f * n) { keepQ[q] = true; continue }
+                val (qx, qy) = Refine.innerOf(ql, q, qb[q], w)
+                val sq = samWhole(qx, qy)
+                var all = 0; var her = 0; var beyond = 0
+                for (i in 0 until n) if (sq[i]) { all++; if (sk[i]) her++; if (ql[i] != q) beyond++ }
+                all = max(1, all)
+                val other = her < 0.2f * all && (beyond >= 0.45f * all || qs[q] > 0.1f * selArea)
+                keepQ[q] = !other
+            }
+            return BooleanArray(n) { sel[it] || keepQ[ql[it]] }
+        }
+
+        /** faint anime-seg parts (white skin) touching her join when a SAM tap on them selects her; in place */
+        private fun faintParts(sel: BooleanArray, sk: BooleanArray, a: FloatArray) {
+            val n = w * h
+            val (wl, ws) = Refine.parts(Refine.open(BooleanArray(n) { alpha[it] > 0.12f && alpha[it] <= 0.5f }, w, h, 1f), w, h)
+            val wb = Refine.boxes(wl, ws.size, w)
+            val touching = BooleanArray(ws.size)
+            Refine.dilate(sel, w, h, 2f).let { touch -> for (i in 0 until n) if (wl[i] != 0 && touch[i]) touching[wl[i]] = true }
+            val addW = BooleanArray(ws.size)
+            for (q in 1 until ws.size) {
+                if (ws[q] < 0.002f * n || !touching[q]) continue
+                val (qx, qy) = Refine.innerOf(wl, q, wb[q], w)
+                val sq = samWhole(qx, qy)
+                var all = 0; var her = 0; var onQ = 0
+                for (i in 0 until n) if (sq[i]) { all++; if (sk[i]) her++; if (wl[i] == q) onQ++ }
+                if (all > 0 && her >= 0.35f * all && onQ >= 0.3f * ws[q]) addW[q] = true
+            }
+            for (i in 0 until n) if (addW[wl[i]]) { sel[i] = true; a[i] = max(a[i], 0.75f + 0.25f * a[i]) }
+        }
+
+        /** parts a bubble / text cuts off join: they touch a bubble she touches and SAM puts most of them on her; in place */
+        private fun bubbleSplit(sel: BooleanArray, sAll: BooleanArray) {
+            val n = w * h
+            val mine = HashSet<Int>()
+            val (bl, _) = Refine.parts(Refine.textMask(tones.g, w, h, textBoxes, null), w, h)
+            Refine.dilate(sel, w, h, 2f).let { ring -> for (i in 0 until n) if (ring[i] && bl[i] != 0) mine += bl[i] }
+            if (mine.isEmpty()) return
+            val touchMine = Refine.dilate(BooleanArray(n) { bl[it] in mine }, w, h, 2f)
+            val hit = BooleanArray(sizes.size); val onS = IntArray(sizes.size); val tot = IntArray(sizes.size)
+            for (i in 0 until n) {
+                val l = labels[i]
+                if (l == 0 || sel[i]) continue
+                tot[l]++; if (sAll[i]) onS[l]++; if (touchMine[i]) hit[l] = true
+            }
+            for (i in 0 until n) { val l = labels[i]; if (l != 0 && !sel[i] && tot[l] >= minPart && hit[l] && onS[l] >= 0.6f * tot[l]) sel[i] = true }
+        }
+
         private fun figure(extra: List<Point>): FloatArray {
             val pts = listOf(Triple(start0.first, start0.second, 1)) + extra.map { Triple(it.x, it.y, if (it.keep) 1 else 0) }
-            val (scores, maps) = nets.masks(embedding, pts, w, h)
-            val masks = maps.map { m -> BooleanArray(m.size) { m[it] > 0f } }
+            val sm = nets.masks(embedding, pts, w, h)
+            val scores = sm.scores
             val n = w * h
             if (figure == 0 && extra.none { it.keep }) {
                 // nothing figure-like here (an object, a silhouette): SAM alone, soft edges from its logits
                 val k = scores.indices.maxBy { scores[it] }
-                return FloatArray(n) { ((maps[k][it] + 2f) / 4f).coerceIn(0f, 1f) }
+                return sm.soft(k).also { m -> for (i in 0 until n) m[i] = ((m[i] + 2f) / 4f).coerceIn(0f, 1f) }
             }
+            val masks = (0 until sm.size).map { sm.bits(it) }
             // the figure(s): the tapped part plus any part an added tap lands on
             val parts = HashSet<Int>()
             if (figure != 0) parts += figure
@@ -195,7 +213,10 @@ class Cutter(private val nets: Nets) {
             if (extra.any { it.keep }) {
                 val (sl, _) = Mask.components(FloatArray(n) { if (s[it] && alpha[it] < 0.5f) 1f else 0f }, w, h)
                 val add = extra.filter { it.keep }.mapNotNull { p -> sl.getOrNull(idx(p.x, p.y))?.takeIf { it != 0 } }.toSet()
-                if (add.isNotEmpty()) for (i in 0 until n) if (sl[i] in add) out[i] = max(out[i], ((maps[k ?: 0][i] + 2f) / 4f).coerceIn(0f, 1f))
+                if (add.isNotEmpty()) {
+                    val soft = sm.soft(k ?: 0)
+                    for (i in 0 until n) if (sl[i] in add) out[i] = max(out[i], ((soft[i] + 2f) / 4f).coerceIn(0f, 1f))
+                }
             }
             return out
         }
@@ -247,12 +268,23 @@ class Cutter(private val nets: Nets) {
     fun start(px: IntArray, pw: Int, ph: Int, x: Int, y: Int): Job {
         val gray = IntArray(pw * ph) { val p = px[it]; (((p shr 16) and 255) * 299 + ((p shr 8) and 255) * 587 + (p and 255) * 114) / 1000 }
         val box = Panels.find(gray, pw, ph, x.coerceIn(0, pw - 1), y.coerceIn(0, ph - 1))
-        val w = box.w; val h = box.h
-        val rgb = FloatArray(w * h * 3)
-        for (yy in 0 until h) for (xx in 0 until w) {
-            val p = px[(yy + box.y0) * pw + xx + box.x0]; val o = (yy * w + xx) * 3
-            rgb[o] = ((p shr 16) and 255).toFloat(); rgb[o + 1] = ((p shr 8) and 255).toFloat(); rgb[o + 2] = (p and 255).toFloat()
+        if (box.w.toLong() * box.h > MAX_WORK) {
+            // a very big panel (a long strip without borders): cut out at a size the heap holds (~90 MB at 2.1 MP);
+            // the panel alone, shrunk (an average of the pixels each new pixel covers), becomes the page
+            val k = kotlin.math.sqrt(MAX_WORK.toDouble() / (box.w.toLong() * box.h))
+            val nw = max(1, (box.w * k).toInt()); val nh = max(1, (box.h * k).toInt())
+            val small = shrink(px, pw, box, nw, nh)
+            val sx = ((x - box.x0) * nw.toFloat() / box.w).toInt().coerceIn(0, nw - 1)
+            val sy = ((y - box.y0) * nh.toFloat() / box.h).toInt().coerceIn(0, nh - 1)
+            return startIn(small, nw, nh, Panels.Box(0, 0, nw, nh), sx, sy)
         }
+        return startIn(px, pw, ph, box, x, y)
+    }
+
+    private fun startIn(px: IntArray, pw: Int, ph: Int, box: Panels.Box, x: Int, y: Int): Job {
+        val w = box.w; val h = box.h
+        // packed 0xRRGGBB (4 bytes a pixel; interleaved floats were 12 and ran the PC app out of heap)
+        val rgb = IntArray(w * h) { px[(it / w + box.y0) * pw + it % w + box.x0] and 0xFFFFFF }
         val alpha = nets.characterAlpha(rgb, w, h)
         val (labels, sizes) = Mask.components(alpha, w, h)
         val cx = (x - box.x0).toFloat().coerceIn(0f, w - 1f); val cy = (y - box.y0).toFloat().coerceIn(0f, h - 1f)
@@ -267,6 +299,22 @@ class Cutter(private val nets: Nets) {
             start = ix.toFloat() to iy.toFloat()
         }
         return Job(px, pw, ph, box, rgb, w, h, alpha, labels, sizes, figure, start, missed)
+    }
+
+    /** the box of the page shrunk to nw x nh, each new pixel the average of the page pixels it covers */
+    private fun shrink(px: IntArray, pw: Int, box: Panels.Box, nw: Int, nh: Int): IntArray {
+        val out = IntArray(nw * nh)
+        for (y in 0 until nh) {
+            val ya = box.y0 + y * box.h / nh; val yb = max(ya + 1, box.y0 + (y + 1) * box.h / nh)
+            for (x in 0 until nw) {
+                val xa = box.x0 + x * box.w / nw; val xb = max(xa + 1, box.x0 + (x + 1) * box.w / nw)
+                var r = 0; var g = 0; var b = 0
+                for (yy in ya until yb) for (xx in xa until xb) { val p = px[yy * pw + xx]; r += (p shr 16) and 255; g += (p shr 8) and 255; b += p and 255 }
+                val c = (yb - ya) * (xb - xa)
+                out[y * nw + x] = (0xFF shl 24) or ((r / c) shl 16) or ((g / c) shl 8) or (b / c)
+            }
+        }
+        return out
     }
 
     private fun nearest(labels: IntArray, sizes: IntArray, w: Int, h: Int, x: Float, y: Float, reach: Float, minPart: Int): Int {

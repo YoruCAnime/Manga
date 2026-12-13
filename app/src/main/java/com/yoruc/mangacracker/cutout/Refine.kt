@@ -28,7 +28,7 @@ object Refine {
     fun parts(m: BooleanArray, w: Int, h: Int, eight: Boolean = true): Pair<IntArray, IntArray> {
         val lab = IntArray(w * h)
         val sizes = ArrayList<Int>().apply { add(0) }
-        val stack = IntArray(w * h)
+        var stack = IntArray(4096)
         var next = 1
         for (s in 0 until w * h) {
             if (!m[s] || lab[s] != 0) continue
@@ -43,7 +43,11 @@ object Refine {
                     val qx = px + dx; val qy = py + dy
                     if (qx < 0 || qy < 0 || qx >= w || qy >= h) continue
                     val q = qy * w + qx
-                    if (m[q] && lab[q] == 0) { lab[q] = next; stack[sp++] = q }
+                    if (m[q] && lab[q] == 0) {
+                        lab[q] = next
+                        if (sp == stack.size) stack = stack.copyOf(stack.size * 2)
+                        stack[sp++] = q
+                    }
                 }
             }
             sizes += n; next++
@@ -65,16 +69,34 @@ object Refine {
         return BooleanArray(m.size) { !out[it] }
     }
 
-    /** mean of a w x h int map over a (2r+1) square, edges clamped (integral image) */
+    /**
+     * mean of a w x h int map over a (2r+1) square, edges clamped: sums of rows then of columns (the same numbers as
+     * an integral image, which as a LongArray was 17 MB for a big panel)
+     */
     fun boxBlur(g: IntArray, w: Int, h: Int, r: Int): IntArray {
-        val ii = LongArray((w + 1) * (h + 1))
-        for (y in 0 until h) { var row = 0L; for (x in 0 until w) { row += g[y * w + x]; ii[(y + 1) * (w + 1) + x + 1] = ii[y * (w + 1) + x + 1] + row } }
-        return IntArray(w * h) { i ->
-            val x = i % w; val y = i / w
-            val x0 = max(0, x - r); val y0 = max(0, y - r); val x1 = min(w, x + r + 1); val y1 = min(h, y + r + 1)
-            val s = ii[y1 * (w + 1) + x1] - ii[y0 * (w + 1) + x1] - ii[y1 * (w + 1) + x0] + ii[y0 * (w + 1) + x0]
-            (s / ((x1 - x0) * (y1 - y0))).toInt()
+        val rows = IntArray(w * h)
+        for (y in 0 until h) {
+            val o = y * w
+            var s = 0
+            for (x in 0 until min(w, r + 1)) s += g[o + x]
+            for (x in 0 until w) {
+                rows[o + x] = s
+                if (x + r + 1 < w) s += g[o + x + r + 1]
+                if (x - r >= 0) s -= g[o + x - r]
+            }
         }
+        val out = IntArray(w * h)
+        for (x in 0 until w) {
+            val cnt = min(w, x + r + 1) - max(0, x - r)
+            var s = 0
+            for (y in 0 until min(h, r + 1)) s += rows[y * w + x]
+            for (y in 0 until h) {
+                out[y * w + x] = s / (cnt * (min(h, y + r + 1) - max(0, y - r)))
+                if (y + r + 1 < h) s += rows[(y + r + 1) * w + x]
+                if (y - r >= 0) s -= rows[(y - r) * w + x]
+            }
+        }
+        return out
     }
 
     // ---------- 1. text and bubbles ----------
@@ -147,28 +169,43 @@ object Refine {
      * leaks into the background through a gap in the lines has far lower cover and stays as it was.
      */
     fun snap(g: IntArray, w: Int, h: Int, a: FloatArray, erase: BooleanArray, sam: BooleanArray): FloatArray {
-        val n = w * h
+        // in steps (own functions), so each step's full-size scratch arrays are freed before the next (PC heap)
+        val ink = inkOf(g, w, h)
+        val out = a.copyOf()
+        snapRegions(ink, w, h, a, erase, sam, out)
+        snapInk(ink, w, h, a, erase, out)
+        return out
+    }
+
+    /** line art: dark, or clearly darker than its surroundings; grown by 1 px */
+    private fun inkOf(g: IntArray, w: Int, h: Int): BooleanArray {
         val bg = boxBlur(boxBlur(g, w, h, 5), w, h, 5)
-        var ink = BooleanArray(n) { g[it] < 90 || bg[it] - g[it] > 45 }
-        ink = dilate(ink, w, h, 1f)
+        return dilate(BooleanArray(w * h) { g[it] < 90 || bg[it] - g[it] > 45 }, w, h, 1f)
+    }
+
+    /** areas the ink encloses: nearly all hers -> added whole, nearly all outside -> dropped; into [out] */
+    private fun snapRegions(ink: BooleanArray, w: Int, h: Int, a: FloatArray, erase: BooleanArray, sam: BooleanArray, out: FloatArray) {
+        val n = w * h
         val (lab, sizes) = parts(BooleanArray(n) { !ink[it] && !erase[it] }, w, h, eight = false)
-        val fig = BooleanArray(n) { a[it] > 0.5f }
-        val figArea = max(1, fig.count { it })
+        var figArea = 0
+        for (i in 0 until n) if (a[i] > 0.5f) figArea++
+        figArea = max(1, figArea)
         val cov = IntArray(sizes.size); val scov = IntArray(sizes.size)
-        for (i in 0 until n) { val l = lab[i]; if (l != 0) { if (fig[i]) cov[l]++; if (sam[i]) scov[l]++ } }
+        for (i in 0 until n) { val l = lab[i]; if (l != 0) { if (a[i] > 0.5f) cov[l]++; if (sam[i]) scov[l]++ } }
         val minR = max(30, (0.0004f * n).toInt())
         val add = BooleanArray(sizes.size) { l -> l > 0 && sizes[l] >= minR && cov[l] >= 0.8f * sizes[l] && scov[l] >= 0.5f * sizes[l] && sizes[l] <= 0.3f * figArea }
         // a region leaking into the background through a gap in her outline holds a big piece of her: never dropped
         val drop = BooleanArray(sizes.size) { l -> l > 0 && sizes[l] >= minR && cov[l] <= 0.2f * sizes[l] && scov[l] < 0.3f * sizes[l] && cov[l] <= 0.01f * figArea }
-        val out = a.copyOf()
         for (i in 0 until n) if (!ink[i]) { if (add[lab[i]]) out[i] = 1f else if (drop[lab[i]]) out[i] = 0f }
-        val kept = BooleanArray(n) { out[it] > 0.5f && !ink[it] }
-        val d = Mask.distanceTo(kept, w, h)
-        for (i in 0 until n) if (ink[i]) {
+    }
+
+    /** the outline ink next to her kept areas comes along; ink away from her goes unless she had it */
+    private fun snapInk(ink: BooleanArray, w: Int, h: Int, a: FloatArray, erase: BooleanArray, out: FloatArray) {
+        val d = Mask.distanceTo(BooleanArray(w * h) { out[it] > 0.5f && !ink[it] }, w, h)
+        for (i in 0 until w * h) if (ink[i]) {
             if (d[i] <= 4f && !erase[i]) out[i] = max(out[i], 1f)
             else if (d[i] > 4f && a[i] < 0.5f) out[i] = 0f
         }
-        return out
     }
 
     // ---------- 4. bubble pixels on her ----------
