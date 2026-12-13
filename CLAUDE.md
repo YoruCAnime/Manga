@@ -288,6 +288,35 @@ User guide: README.md. Log of past work: the DOA2XPS repo's HISTORY.md (2026-11-
   - Reader long-press undoes the strip zoom before finding the page (zoomed in, it used to pick the wrong page) and
     records where on the page the finger was (two-page spreads included).
 
+- Cutout round 2 (2026-12-13, next-big-update; Windows 1.4.20). Exos: the cutout "detects a bit lazily" (misses
+  legs / thighs), "i dont want text or speech bubbles", content fill rejected ("im fine with speech bubble being there
+  if its overlapping ... the character"). Changes (`cutout/Refine.kt` new, `Cutter.kt`, `Nets.textBoxes`):
+  - Third model `CutoutModels.TEXT` = ogkalu/comic-text-and-bubble-detector `detector-v4-s_int8.onnx` (Apache-2.0,
+    11 MB, RT-DETR-v2: RGB stretched to 640, /255, `orig_target_sizes` (w, h) -> labels 0 bubble / 1 text in bubble /
+    2 free text, boxes in crop px, score >= 0.35). Users with the old models get a "Cutout update" card (11 MB only,
+    `CutoutModels.missingBytes`). Without the file `textBoxes` is empty and the old `Bubbles.clean` rule runs.
+  - Whole figure first, cut off only someone else (`Job.startFigure`): SAM narrows the anime-seg part as before, then
+    every left-out piece >= 0.3 % is tapped with SAM alone; it goes only when that tap's whole mask lies < 20 % on her
+    AND reaches past the piece (>= 45 %) or the piece is > 10 % of her (another character). Faint anime-seg parts
+    (0.12-0.5, white skin) touching her join when a SAM tap on them lands >= 35 % on her. Parts a bubble cuts off join
+    when SAM puts >= 60 % of them on her.
+  - The OLD white-bubble rule took white thighs (shading lines = "letters") for bubbles: that was the "legs erased"
+    bug; it now runs only without the detector.
+  - Line-art snap (`Refine.snap`): areas enclosed by ink (g < 90 or 45 darker than a blur) >= 80 % hers + SAM -> added
+    whole; <= 20 % hers -> dropped, but only when what of her they hold is <= 1 % of her (a region leaking into the
+    background through a gap in her outline took a whole jacket before).
+  - Text / bubbles (`Refine.textMask`): bubble = its light (>= 185) blob in the box with holes filled, else the
+    box's ellipse, + 4 px outline; text boxes whole; free text over her only its strokes. `Refine.onHer`: an erased
+    pixel is on her when >= 6 of 8 rays meet her before background / panel edge (the edge counting as her kept edge
+    bubbles); smoothed; `wholeBubbles`: a bubble >= 25 % on her stays WHOLE, else goes whole (no half bubbles).
+  - Study (local dev tools, not in the repo): a Python twin of the pipeline compared with the old one on 120
+    automatic taps over the 21 study pages. Current returned NOTHING on several full-bleed panels; new gets the figure. Tried and
+    rejected: push-pull fill and MI-GAN inpainting under bubbles (looked bad, Exos said no fill); hysteresis grow
+    without a SAM check (pulled in smoke / background).
+  - Known: a full-bleed panel anime-seg takes whole keeps its bubbles (they count as on her); ~15-20 s per cutout on
+    one PC thread (anime-seg ~9 s), the redo after an Add / Remove tap ~1 s.
+  - Tests: `CutoutTest.models` now compares with the Windows app's run (`kotlin2/` in cutoutData, IoU 0.9999).
+
 ## Rules / facts learnt
 - Chapters are newest first. `chaptersFlow` lets slow sources (comix, 2.5-4.8 s between chapter pages) fill in;
   `latestChapters` = what the update check fetches.

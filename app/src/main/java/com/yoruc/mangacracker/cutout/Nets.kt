@@ -19,7 +19,13 @@ interface Nets : Closeable {
 
     /** MobileSAM masks for points (crop px; label 1 = keep, 0 = drop): (scores, 4 logit maps at w x h). */
     fun masks(embedding: Any, points: List<Triple<Float, Float, Int>>, w: Int, h: Int): Pair<FloatArray, List<FloatArray>>
+
+    /** Speech bubbles and text in the crop (crop px); empty when the detector is missing. */
+    fun textBoxes(rgb: FloatArray, w: Int, h: Int): List<TextBox> = emptyList()
 }
+
+/** kind: 0 = speech bubble, 1 = text in a bubble, 2 = text outside bubbles (sound effects, captions) */
+class TextBox(val kind: Int, val score: Float, val x0: Float, val y0: Float, val x1: Float, val y1: Float)
 
 /**
  * ONNX Runtime versions of [Nets]. Models (see [CutoutModels]):
@@ -33,6 +39,7 @@ class OrtNets(dir: File, threads: Int = 4) : Nets {
     private val seg = env.createSession(File(dir, CutoutModels.SEG).path, opts)
     private val enc = env.createSession(File(dir, CutoutModels.SAM_ENC).path, opts)
     private val dec = env.createSession(File(dir, CutoutModels.SAM_DEC).path, opts)
+    private val text = File(dir, CutoutModels.TEXT).takeIf { it.isFile }?.let { env.createSession(it.path, opts) }
 
     override fun characterAlpha(rgb: FloatArray, w: Int, h: Int): FloatArray {
         val s = 1024
@@ -95,7 +102,33 @@ class OrtNets(dir: File, threads: Int = 4) : Nets {
         } finally { inputs.values.forEach { it.close() } }
     }
 
-    override fun close() { seg.close(); enc.close(); dec.close(); opts.close() }
+    /**
+     * comic text and bubble detector (RT-DETR-v2): RGB stretched to 640 x 640, /255 -> labels, boxes (x0 y0 x1 y1 in
+     * the size passed as orig_target_sizes), scores; 300 queries.
+     */
+    override fun textBoxes(rgb: FloatArray, w: Int, h: Int): List<TextBox> {
+        val s = text ?: return emptyList()
+        val n = 640
+        val small = resizeRgb(rgb, w, h, n, n)
+        val x = FloatArray(3 * n * n)
+        for (i in 0 until n * n) { x[i] = small[3 * i] / 255f; x[n * n + i] = small[3 * i + 1] / 255f; x[2 * n * n + i] = small[3 * i + 2] / 255f }
+        val inputs = mapOf(
+            "images" to OnnxTensor.createTensor(env, FloatBuffer.wrap(x), longArrayOf(1, 3, n.toLong(), n.toLong())),
+            "orig_target_sizes" to OnnxTensor.createTensor(env, java.nio.LongBuffer.wrap(longArrayOf(w.toLong(), h.toLong())), longArrayOf(1, 2)),
+        )
+        try {
+            s.run(inputs).use { r ->
+                val labels = (r.get("labels").get() as OnnxTensor).longBuffer.let { b -> LongArray(b.remaining()).also { b.get(it) } }
+                val boxes = (r.get("boxes").get() as OnnxTensor).floatBuffer.let { b -> FloatArray(b.remaining()).also { b.get(it) } }
+                val scores = (r.get("scores").get() as OnnxTensor).floatBuffer.let { b -> FloatArray(b.remaining()).also { b.get(it) } }
+                return scores.indices.filter { scores[it] >= 0.35f }.map { k ->
+                    TextBox(labels[k].toInt(), scores[k], boxes[4 * k], boxes[4 * k + 1], boxes[4 * k + 2], boxes[4 * k + 3])
+                }
+            }
+        } finally { inputs.values.forEach { it.close() } }
+    }
+
+    override fun close() { seg.close(); enc.close(); dec.close(); text?.close(); opts.close() }
 
     companion object {
         /** Bilinear resize of interleaved RGB. */

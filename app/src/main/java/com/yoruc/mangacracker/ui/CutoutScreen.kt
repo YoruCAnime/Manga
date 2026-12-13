@@ -188,7 +188,7 @@ fun CutoutScreen(req: CutoutRequest, onClose: () -> Unit) {
                 }
             }
             when {
-                !ready -> DownloadCard(downloading, error) {
+                !ready -> DownloadCard(downloading, error, CutoutModels.missingBytes(ctx), CutoutModels.files.filter { it.name != CutoutModels.TEXT }.all { java.io.File(CutoutModels.dir(ctx), it.name).length() == it.size }) {
                     error = null
                     scope.launch {
                         runCatching { CutoutModels.download(ctx) { d, t -> downloading = d to t } }
@@ -263,10 +263,11 @@ fun CutoutScreen(req: CutoutRequest, onClose: () -> Unit) {
 }
 
 @Composable
-private fun DownloadCard(progress: Pair<Long, Long>?, error: String?, onStart: () -> Unit) {
+private fun DownloadCard(progress: Pair<Long, Long>?, error: String?, missing: Long, update: Boolean, onStart: () -> Unit) {
     Column(Modifier.padding(16.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Mc.Card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("One-time download", color = Mc.Text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-        Text("Cutouts are made on your phone by two picture models (${CutoutModels.totalBytes / 1_000_000} MB, best on Wi-Fi). " +
+        Text(if (update) "Cutout update" else "One-time download", color = Mc.Text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        Text(if (update) "A small model that finds speech bubbles and text, so they stay out of your cutouts (${(missing + 999_999) / 1_000_000} MB). " +
+            "Nothing you cut out leaves the phone." else "Cutouts are made on your phone by picture models (${(missing + 999_999) / 1_000_000} MB, best on Wi-Fi). " +
             "Nothing you cut out leaves the phone.", color = Mc.Text2, fontSize = 13.5.sp)
         error?.let { Text(it, color = Mc.Orange, fontSize = 13.sp) }
         if (progress != null) {
