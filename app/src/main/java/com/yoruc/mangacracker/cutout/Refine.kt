@@ -180,7 +180,7 @@ object Refine {
     }
 
     /** line art: dark, or clearly darker than its surroundings; grown by 1 px */
-    private fun inkOf(g: IntArray, w: Int, h: Int): BooleanArray {
+    fun inkOf(g: IntArray, w: Int, h: Int): BooleanArray {
         val bg = boxBlur(boxBlur(g, w, h, 5), w, h, 5)
         return dilate(BooleanArray(w * h) { g[it] < 90 || bg[it] - g[it] > 45 }, w, h, 1f)
     }
@@ -227,12 +227,13 @@ object Refine {
         }
     }
 
-    fun scanCleanup(g: IntArray, w: Int, h: Int, a: FloatArray, protect: BooleanArray?, strong: Boolean): Cleanup {
+    fun scanCleanup(g: IntArray, w: Int, h: Int, a: FloatArray, protect: BooleanArray?, strong: Boolean, guard: BooleanArray? = null): Cleanup {
         val n = w * h
         val white = if (strong) 215 else 232
         val gap = if (strong) 1f else 2f
         val paper = BooleanArray(n) { g[it] >= white }
-        val pass = erode(paper, w, h, gap)
+        // [guard] = deep inside her by SAM: the flood never goes there (white skin behind a gap in her lines)
+        val pass = erode(paper, w, h, gap).also { p -> if (guard != null) for (i in p.indices) if (guard[i]) p[i] = false }
         // flood from the background (not kept) through wide paper passages
         val flood = BooleanArray(n)
         var stack = IntArray(4096); var sp = 0
@@ -250,7 +251,7 @@ object Refine {
         }
         // back out to the paper next to the lines (the rim the erosion skipped)
         val near = dilate(flood, w, h, gap + 2f)
-        val rim = BooleanArray(n) { near[it] && paper[it] && a[it] > 0.03f && (protect == null || !protect[it]) }
+        val rim = BooleanArray(n) { near[it] && paper[it] && a[it] > 0.03f && (protect == null || !protect[it]) && (guard == null || !guard[it]) }
         // holes: not-kept areas closed in by her, mostly drawing (an arm-to-body gap is paper and stays a gap)
         val kept = BooleanArray(n) { (a[it] > 0.5f || rim[it]) && !(rim[it]) }
         val (lab, sizes) = parts(BooleanArray(n) { !kept[it] }, w, h, eight = false)

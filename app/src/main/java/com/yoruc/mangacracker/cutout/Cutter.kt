@@ -48,7 +48,12 @@ class Cutter(private val nets: Nets) {
         fun alpha(extra: List<Point> = emptyList()): FloatArray {
             val scratch = if (extra.any { !it.keep }) FloatArray(w * h) else FloatArray(0)
             val onBubble = extra.filter { !it.keep && Bubbles.removeAt(tones, w, h, scratch, it.x.toInt().coerceIn(0, w - 1), it.y.toInt().coerceIn(0, h - 1)) }
-            val rest = extra - onBubble.toSet()
+            // a Remove tap inside an area closed in by her lines (paper inside a hair strand, a steam puff) takes
+            // exactly that area; bigger things still go to SAM
+            val onArea = (extra - onBubble.toSet()).filter { !it.keep && areaAt(it) != 0 }
+            // a Remove tap on what is already not kept changes nothing (it used to go to SAM and could take her away)
+            val idle = extra.filter { !it.keep && it !in onBubble && it !in onArea && start.a[idx(it.x, it.y)] < 0.5f }
+            val rest = extra - onBubble.toSet() - onArea.toSet() - idle.toSet()
             val n = w * h
             val st = start
             val out: FloatArray
@@ -66,20 +71,61 @@ class Cutter(private val nets: Nets) {
                 val on = Refine.wholeBubbles(erase, Refine.onHer(BooleanArray(n) { out[it] > 0.5f && !erase[it] }, erase, w, h), w, h)
                 for (i in 0 until n) if (on[i]) out[i] = 1f else if (erase[i]) out[i] = 0f
                 // the paper still kept (pockets, the white rim) goes, holes inside her are filled; then hard edges
-                Refine.scanCleanup(tones.g, w, h, out, on, strong = false).apply(out).copyInto(out)
+                Refine.scanCleanup(tones.g, w, h, out, on, strong = false, guard = deepSam).apply(out).copyInto(out)
                 if (extra.none { it.keep }) Bubbles.dropStrays(out, w, h)
                 Refine.tighten(out, w, h).copyInto(out)
             }
             onBubble.forEach { Bubbles.removeAt(tones, w, h, out, it.x.toInt().coerceIn(0, w - 1), it.y.toInt().coerceIn(0, h - 1)) }
+            for (p in onArea) { val m = areaMask(p) ?: continue; for (i in 0 until n) if (m[i]) out[i] = 0f }
             return out
         }
+
+        /**
+         * Areas closed in by line art, for precise Remove taps. Lines = anything darker than paper (g < 200) or
+         * clearly darker than its surroundings (thin light pencil lines too); the free space between them is shrunk
+         * by 2 px before it is split into areas, so an area never leaks into her through a gap of a few pixels.
+         */
+        private val areas by lazy {
+            val g = tones.g
+            val bg = Refine.boxBlur(Refine.boxBlur(g, w, h, 4), w, h, 4)
+            val free = BooleanArray(w * h) { g[it] >= 200 && bg[it] - g[it] <= 20 }
+            free to Refine.parts(Refine.erode(free, w, h, 2f), w, h, eight = false)
+        }
+
+        /** the area under a tap (grown back to its lines) when it is a small part of her (<= 15 %), else null */
+        private fun areaMask(p: Point): BooleanArray? {
+            val (free, parts) = areas
+            val (lab, sizes) = parts
+            // the tap itself or the nearest area pixel within 5 px
+            var l = 0; var best = Int.MAX_VALUE
+            val px = p.x.toInt(); val py = p.y.toInt()
+            for (dy in -5..5) for (dx in -5..5) {
+                val x = px + dx; val y = py + dy
+                if (x !in 0 until w || y !in 0 until h) continue
+                val v = lab[y * w + x]; val d = dx * dx + dy * dy
+                if (v != 0 && d < best) { best = d; l = v }
+            }
+            if (l == 0) return null
+            var fig = 0
+            for (v in start.a) if (v > 0.5f) fig++
+            if (sizes[l] > 0.15f * fig) return null
+            val grown = Refine.dilate(BooleanArray(w * h) { lab[it] == l }, w, h, 3f)
+            return BooleanArray(w * h) { grown[it] && free[it] }
+        }
+
+        private fun areaAt(p: Point): Int = if (areaMask(p) != null) 1 else 0
 
         // for the PC debug run (CutoutPageRun): the start figure before text / snap, the boxes, the grey crop
         internal fun debugStart() = start.a
         internal fun debugSeg() = alpha
+        internal fun debugSam() = start.sam
+        internal fun debugAreas() = areas
 
         /** the Clean up button's scan of a cutout [a] (alpha over the crop): what it would take away / fill in */
-        fun scanCleanup(a: FloatArray): Refine.Cleanup = Refine.scanCleanup(tones.g, w, h, a, null, strong = true)
+        fun scanCleanup(a: FloatArray): Refine.Cleanup = Refine.scanCleanup(tones.g, w, h, a, null, strong = true, guard = deepSam)
+
+        /** more than 6 px inside SAM's idea of her: the paper flood of a clean-up never reaches there */
+        private val deepSam by lazy { Refine.erode(start.sam, w, h, 6f) }
         internal fun debugBoxes() = textBoxes
         internal fun debugGrey() = tones.g
 

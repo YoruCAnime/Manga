@@ -240,7 +240,7 @@ fun CutoutScreen(req: CutoutRequest, onClose: () -> Unit) {
                             ).joinToString(" ") + " Apply?"
                             preview -> "This is what Save keeps."
                             tool == Tool.ADD -> "Tap a part that is missing to add it."
-                            tool == Tool.REMOVE -> "Tap a part that shouldn't be there (a speech bubble goes whole)."
+                            tool == Tool.REMOVE -> "Tap a part that shouldn't be there: a patch closed in by lines goes exactly, a speech bubble goes whole."
                             tool == Tool.ERASE -> "Paint over what should go; it's removed when you lift your finger. Two fingers zoom."
                             else -> "Paint over what should come back. Two fingers zoom."
                         }, color = Mc.Text3, fontSize = 12.5.sp, modifier = Modifier.padding(horizontal = 16.dp))
