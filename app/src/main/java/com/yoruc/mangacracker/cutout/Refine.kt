@@ -251,7 +251,9 @@ object Refine {
         }
         // back out to the paper next to the lines (the rim the erosion skipped)
         val near = dilate(flood, w, h, gap + 2f)
-        val rim = BooleanArray(n) { near[it] && paper[it] && a[it] > 0.03f && (protect == null || !protect[it]) && (guard == null || !guard[it]) }
+        // white amid dense line work (a bead chain, lace) is drawing, not the paper margin
+        val dens = boxBlur(IntArray(n) { if (g[it] < 230) 1000 else 0 }, w, h, 3)
+        val rim = BooleanArray(n) { near[it] && paper[it] && a[it] > 0.03f && dens[it] < 400 && (protect == null || !protect[it]) && (guard == null || !guard[it]) }
         // holes: not-kept areas closed in by her, mostly drawing (an arm-to-body gap is paper and stays a gap)
         val kept = BooleanArray(n) { (a[it] > 0.5f || rim[it]) && !(rim[it]) }
         val (lab, sizes) = parts(BooleanArray(n) { !kept[it] }, w, h, eight = false)
@@ -266,6 +268,60 @@ object Refine {
         val fill = BooleanArray(sizes.size) { l -> l > 0 && !edge[l] && sizes[l] <= maxHole && paperIn[l] < (if (strong) 0.8f else 0.5f) * sizes[l] }
         val holes = BooleanArray(n) { val l = lab[it]; l != 0 && fill[l] && !rim[it] }
         return Cleanup(rim, holes, fill.count { it }, figN)
+    }
+
+    /**
+     * A bead chain (glasses chain, necklace) that hangs off her over the background: a narrow band (3.5-8.5 px
+     * from its middle to its side) full of light ink (>= 40 % of a 7 x 7 window darker than 230), joined to what is
+     * kept, reaching at least 6 px away from her and within 40 px. Single thin lines (steam puffs, bubble rims)
+     * are too sparse, other people's hair too wide. [noGo] = text / bubbles. Returns the pixels to add.
+     */
+    /** distance to [m] in thirds of a pixel (3 / 4 chamfer), capped at 127: a byte per pixel instead of a float */
+    private fun near3(m: BooleanArray, w: Int, h: Int): ByteArray {
+        val d = ByteArray(w * h) { if (m[it]) 0 else 127 }
+        fun upd(i: Int, j: Int, c: Int) { val v = d[j] + c; if (v < d[i]) d[i] = v.toByte() }
+        for (y in 0 until h) for (x in 0 until w) {
+            val i = y * w + x
+            if (x > 0) upd(i, i - 1, 3)
+            if (y > 0) { upd(i, i - w, 3); if (x > 0) upd(i, i - w - 1, 4); if (x < w - 1) upd(i, i - w + 1, 4) }
+        }
+        for (y in h - 1 downTo 0) for (x in w - 1 downTo 0) {
+            val i = y * w + x
+            if (x < w - 1) upd(i, i + 1, 3)
+            if (y < h - 1) { upd(i, i + w, 3); if (x < w - 1) upd(i, i + w + 1, 4); if (x > 0) upd(i, i + w - 1, 4) }
+        }
+        return d
+    }
+
+    fun chainBack(g: IntArray, w: Int, h: Int, kept: BooleanArray, noGo: BooleanArray): BooleanArray {
+        val n = w * h
+        // one distance map for "near her" / "touches her" / "reaches away from her" (memory: the app has 320 MB)
+        val dk = near3(kept, w, h)
+        val band = run {
+            val dens = boxBlur(IntArray(n) { if (g[it] < 230) 1000 else 0 }, w, h, 3)
+            BooleanArray(n) { dens[it] >= 400 && !kept[it] && dk[it] <= 120 && !noGo[it] }
+        }
+        val (lab, sizes) = parts(band, w, h)
+        val m = sizes.size
+        if (m <= 1) return BooleanArray(n)
+        val hasCore = BooleanArray(m); val isWide = BooleanArray(m); val touches = BooleanArray(m); val away = BooleanArray(m)
+        run {
+            val db = near3(BooleanArray(n) { !band[it] }, w, h)
+            for (i in 0 until n) {
+                val l = lab[i]; if (l == 0) continue
+                if (db[i] > 10) hasCore[l] = true
+                if (db[i] > 25) isWide[l] = true
+                if (dk[i] <= 6) touches[l] = true
+                if (dk[i] > 17) away[l] = true
+            }
+        }
+        val ok = BooleanArray(m) { it > 0 && hasCore[it] && !isWide[it] && touches[it] && away[it] && sizes[it] >= 40 }
+        if (ok.none { it }) return BooleanArray(n)
+        // closed by 1 px, then grown 3 px over real lines so it joins her (the band stops a little short of her edge)
+        val grown = dilate(close(BooleanArray(n) { ok[lab[it]] }, w, h, 1f), w, h, 3f)
+        val add = BooleanArray(n) { grown[it] && (ok[lab[it]] || g[it] < 200) && !kept[it] && !noGo[it] }
+        System.getProperty("cutout.debug")?.let { println("[chainBack] ${(1 until m).count { ok[it] }} chains, ${add.count { a -> a }} px") }
+        return add
     }
 
     /** hard edges: kept or not, with a 1 px soft border (3 x 3 mean) so the outline isn't jagged */

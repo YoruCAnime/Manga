@@ -73,6 +73,10 @@ class Cutter(private val nets: Nets) {
                 // the paper still kept (pockets, the white rim) goes, holes inside her are filled; then hard edges
                 Refine.scanCleanup(tones.g, w, h, out, on, strong = false, guard = deepSam).apply(out).copyInto(out)
                 if (extra.none { it.keep }) Bubbles.dropStrays(out, w, h)
+                // a glasses chain / necklace hanging off her over the background comes back (after the stray drop: it may join her only by a hair)
+                val back = Refine.chainBack(tones.g, w, h, BooleanArray(n) { out[it] > 0.5f }, erase)
+                for (i in 0 until n) if (back[i]) out[i] = 1f
+                chains = back
                 Refine.tighten(out, w, h).copyInto(out)
             }
             onBubble.forEach { Bubbles.removeAt(tones, w, h, out, it.x.toInt().coerceIn(0, w - 1), it.y.toInt().coerceIn(0, h - 1)) }
@@ -122,7 +126,10 @@ class Cutter(private val nets: Nets) {
         internal fun debugAreas() = areas
 
         /** the Clean up button's scan of a cutout [a] (alpha over the crop): what it would take away / fill in */
-        fun scanCleanup(a: FloatArray): Refine.Cleanup = Refine.scanCleanup(tones.g, w, h, a, null, strong = true, guard = deepSam)
+        fun scanCleanup(a: FloatArray): Refine.Cleanup = Refine.scanCleanup(tones.g, w, h, a, chains, strong = true, guard = deepSam)
+
+        /** the chain pixels the last cutout brought back: Clean up leaves them */
+        private var chains: BooleanArray? = null
 
         /** more than 6 px inside SAM's idea of her: the paper flood of a clean-up never reaches there */
         private val deepSam by lazy { Refine.erode(start.sam, w, h, 6f) }
