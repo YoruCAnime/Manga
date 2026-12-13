@@ -148,7 +148,9 @@ object Refine {
                         val med = boxBlur(sub, bw, bh, 10)
                         val st = BooleanArray(bw * bh) { kotlin.math.abs(sub[it] - med[it]) > 45 }
                         val grown = dilate(st, bw, bh, 2f)
-                        for (i in grown.indices) if (grown[i]) erase[(i / bw + y0) * w + i % bw + x0] = true
+                        // never into her: a title over a character keeps its letters ON her (her hair / glasses /
+                        // stripes look like strokes too and were cut out, Exos 2026-12-13)
+                        for (i in grown.indices) { val gi = (i / bw + y0) * w + i % bw + x0; if (grown[i] && !fig[gi]) erase[gi] = true }
                     } else for (y in y0 until y1) for (x in x0 until x1) erase[y * w + x] = true
                 }
             }
@@ -206,6 +208,77 @@ object Refine {
             if (d[i] <= 4f && !erase[i]) out[i] = max(out[i], 1f)
             else if (d[i] > 4f && a[i] < 0.5f) out[i] = 0f
         }
+    }
+
+    // ---------- clean-up: holes and white paper rim ----------
+    /**
+     * What a clean-up would change in [a] (alpha over the crop): [paper] = paper-white background still kept (a pocket
+     * between her hair and her, the white rim at her edge), [holes] = holes inside her that are drawing, not paper.
+     * Paper = g >= [white]; it is reached from the plain background through paper passages wider than [gap] px, so
+     * white skin or a shirt behind a closed outline is safe. [protect] = never touched (a bubble kept on her).
+     */
+    class Cleanup(val paper: BooleanArray, val holes: BooleanArray, val holeCount: Int, val keptN: Int) {
+        val paperN = paper.count { it }; val holeN = holes.count { it }
+        val empty get() = paperN == 0 && holeN == 0
+        fun apply(a: FloatArray): FloatArray {
+            val out = a.copyOf()
+            for (i in out.indices) if (paper[i]) out[i] = 0f else if (holes[i]) out[i] = 1f
+            return out
+        }
+    }
+
+    fun scanCleanup(g: IntArray, w: Int, h: Int, a: FloatArray, protect: BooleanArray?, strong: Boolean): Cleanup {
+        val n = w * h
+        val white = if (strong) 215 else 232
+        val gap = if (strong) 1f else 2f
+        val paper = BooleanArray(n) { g[it] >= white }
+        val pass = erode(paper, w, h, gap)
+        // flood from the background (not kept) through wide paper passages
+        val flood = BooleanArray(n)
+        var stack = IntArray(4096); var sp = 0
+        for (i in 0 until n) if (pass[i] && a[i] < 0.5f && !flood[i]) {
+            flood[i] = true; stack[sp++] = i
+            while (sp > 0) {
+                val k = stack[--sp]; val x = k % w; val y = k / w
+                for (q in intArrayOf(if (x > 0) k - 1 else -1, if (x < w - 1) k + 1 else -1, if (y > 0) k - w else -1, if (y < h - 1) k + w else -1)) {
+                    if (q < 0 || flood[q] || !pass[q]) continue
+                    flood[q] = true
+                    if (sp == stack.size) stack = stack.copyOf(sp * 2)
+                    stack[sp++] = q
+                }
+            }
+        }
+        // back out to the paper next to the lines (the rim the erosion skipped)
+        val near = dilate(flood, w, h, gap + 2f)
+        val rim = BooleanArray(n) { near[it] && paper[it] && a[it] > 0.03f && (protect == null || !protect[it]) }
+        // holes: not-kept areas closed in by her, mostly drawing (an arm-to-body gap is paper and stays a gap)
+        val kept = BooleanArray(n) { (a[it] > 0.5f || rim[it]) && !(rim[it]) }
+        val (lab, sizes) = parts(BooleanArray(n) { !kept[it] }, w, h, eight = false)
+        val edge = BooleanArray(sizes.size)
+        for (x in 0 until w) { edge[lab[x]] = true; edge[lab[(h - 1) * w + x]] = true }
+        for (y in 0 until h) { edge[lab[y * w]] = true; edge[lab[y * w + w - 1]] = true }
+        var figN = 0
+        for (i in 0 until n) if (kept[i]) figN++
+        val paperIn = IntArray(sizes.size)
+        for (i in 0 until n) if (paper[i] || rim[i]) paperIn[lab[i]]++
+        val maxHole = (if (strong) 0.05f else 0.02f) * figN
+        val fill = BooleanArray(sizes.size) { l -> l > 0 && !edge[l] && sizes[l] <= maxHole && paperIn[l] < (if (strong) 0.8f else 0.5f) * sizes[l] }
+        val holes = BooleanArray(n) { val l = lab[it]; l != 0 && fill[l] && !rim[it] }
+        return Cleanup(rim, holes, fill.count { it }, figN)
+    }
+
+    /** hard edges: kept or not, with a 1 px soft border (3 x 3 mean) so the outline isn't jagged */
+    fun tighten(a: FloatArray, w: Int, h: Int): FloatArray {
+        val out = FloatArray(w * h)
+        for (y in 0 until h) for (x in 0 until w) {
+            var s = 0; var c = 0
+            for (dy in -1..1) for (dx in -1..1) {
+                val qx = x + dx; val qy = y + dy
+                if (qx in 0 until w && qy in 0 until h) { c++; if (a[qy * w + qx] > 0.5f) s++ }
+            }
+            out[y * w + x] = if (a[y * w + x] > 0.5f && s == c) 1f else s.toFloat() / c
+        }
+        return out
     }
 
     // ---------- 4. bubble pixels on her ----------

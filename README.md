@@ -75,7 +75,8 @@ below.
   touch, and the [comic text and bubble detector](https://huggingface.co/ogkalu/comic-text-and-bubble-detector)
   (ogkalu, Apache-2.0) finds speech bubbles, captions and sound effects. The whole character is kept (hair, face,
   legs), with only another character touching it cut off; bubbles and text are left out, except a bubble lying on
-  top of the character, which stays whole. The window shows the panel with
+  top of the character, which stays whole. Edges are cut tight to the line art (no white rim); **Clean up** scans the cutout first
+  and shows what it would change (red = white background left on, green = holes inside), then Apply or Cancel. The window shows the panel with
   everything that is not kept dimmed: **Add** + a tap brings back a missing part, **Remove** + a tap drops one (a
   speech bubble goes whole), the **Erase** brush removes whatever you paint over (it is highlighted while you paint
   and goes when you lift your finger), **Restore** paints parts back, S / M / L brush sizes, two fingers zoom in for

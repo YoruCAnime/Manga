@@ -65,11 +65,23 @@ class Cutter(private val nets: Nets) {
                 // bubbles / text go, except the part ON her (Exos: a bubble over her may stay; no filling in)
                 val on = Refine.wholeBubbles(erase, Refine.onHer(BooleanArray(n) { out[it] > 0.5f && !erase[it] }, erase, w, h), w, h)
                 for (i in 0 until n) if (on[i]) out[i] = 1f else if (erase[i]) out[i] = 0f
+                // the paper still kept (pockets, the white rim) goes, holes inside her are filled; then hard edges
+                Refine.scanCleanup(tones.g, w, h, out, on, strong = false).apply(out).copyInto(out)
                 if (extra.none { it.keep }) Bubbles.dropStrays(out, w, h)
+                Refine.tighten(out, w, h).copyInto(out)
             }
             onBubble.forEach { Bubbles.removeAt(tones, w, h, out, it.x.toInt().coerceIn(0, w - 1), it.y.toInt().coerceIn(0, h - 1)) }
             return out
         }
+
+        // for the PC debug run (CutoutPageRun): the start figure before text / snap, the boxes, the grey crop
+        internal fun debugStart() = start.a
+        internal fun debugSeg() = alpha
+
+        /** the Clean up button's scan of a cutout [a] (alpha over the crop): what it would take away / fill in */
+        fun scanCleanup(a: FloatArray): Refine.Cleanup = Refine.scanCleanup(tones.g, w, h, a, null, strong = true)
+        internal fun debugBoxes() = textBoxes
+        internal fun debugGrey() = tones.g
 
         /** the comic detector's bubbles / text in the crop */
         private val textBoxes by lazy { nets.textBoxes(rgb, w, h) }
