@@ -213,7 +213,9 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, action: String? 
     Row(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title.uppercase(), color = Mc.Text2, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 0.6.sp, modifier = Modifier.weight(1f))
         if (action != null && onAction != null) {
-            Text(action, color = Mc.Text3, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onAction).padding(4.dp))
+            // a real button (it was faint grey text, easy to miss and small to hit)
+            Text(action, color = Mc.Blue, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Mc.Card2).clickable(onClick = onAction).padding(horizontal = 12.dp, vertical = 5.dp))
         }
     }
 }

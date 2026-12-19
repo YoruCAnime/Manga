@@ -145,6 +145,18 @@ data class Settings(
     val lastLibraryCheck: Long = 0L,
     /** App updates from GitHub releases */
     val autoAppUpdates: Boolean = true,
+    /** GIF editor: what was picked last (size name, speed, frames per second, loop: 0 none, 1 ping-pong, 2 perfect loop,
+     *  3 ping-pong + smooth loop); the editor opens with them. */
+    val gifSize: String = "",
+    val gifSpeed: Float = 1f,
+    val gifFps: Int = 0,
+    val gifLoop: Int = 0,
+    /** Settings > Display: everything drawn this much bigger (1 = as designed). */
+    val uiScale: Float = 1f,
+    /** Settings > Display: the small grey text (dates, hints, counts) brighter. */
+    val brightText: Boolean = false,
+    /** Genres pinned on Home (lower case): first among the genre chips, and they lead the recommendations. */
+    val favTags: List<String> = emptyList(),
     val lastAppCheck: Long = 0L,
     /** What the last check found (the latest release, newer or not). */
     val appRelease: AppRelease? = null,

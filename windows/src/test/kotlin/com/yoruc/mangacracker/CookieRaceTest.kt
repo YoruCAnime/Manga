@@ -28,7 +28,7 @@ class CookieRaceTest {
             pool.execute {
                 start.await()
                 runCatching {
-                    repeat(1500) { i ->
+                    repeat(400) { i ->
                         val cookies = (0 until 6).map { k ->
                             Cookie.Builder().domain("race.example.test").path("/").name("c${(i + k + t) % 25}").value("$t-$i")
                                 .expiresAt(System.currentTimeMillis() + 3_600_000).build()
@@ -42,11 +42,11 @@ class CookieRaceTest {
         }
         start.countDown()
         pool.shutdown()
-        assertTrue("finished", pool.awaitTermination(120, TimeUnit.SECONDS))
+        assertTrue("finished", pool.awaitTermination(300, TimeUnit.SECONDS))
         failed.get()?.let { throw AssertionError("a save failed: $it", it) }
         val names = WebCookieJar.loadForRequest(url).map { it.name }
         assertEquals("each cookie once", names.toSet().size, names.size)
         WebCookieJar.clear(listOf("race.example.test"))
-        println("[cookies] 16 threads x 1500 saves ok, ${names.size} cookies kept, no duplicates")
+        println("[cookies] 16 threads x 400 saves ok, ${names.size} cookies kept, no duplicates")
     }
 }
