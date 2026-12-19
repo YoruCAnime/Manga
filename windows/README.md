@@ -16,7 +16,7 @@ version is just unzipped over the old folder.
 
 ## Using it
 
-Start it from MangaCracker.exe (or your shortcut). The title bar shows the version (MangaCracker 1.4.13).
+Start it from MangaCracker.exe (or your shortcut). The title bar shows the version (MangaCracker 1.5.0).
 
 - **Left rail**: Home, Library, Browse, Videos, Music, Updates, More (the phone's bottom bar).
 - **Going back**: Esc, Alt+←, the mouse's back button, or the ← arrows. **F11** = full screen.
@@ -26,6 +26,15 @@ Start it from MangaCracker.exe (or your shortcut). The title bar shows the versi
   list exactly as you left it (search, filters, how far you scrolled).
 - **Home**: the ⟳ button at the top right checks for new chapters and reloads the recommendations and rows. The
   "Popular on …" rows load as you scroll down to them, so opening the app doesn't ask every site at once.
+  **Recommended for you** has a row of genre chips: *For you* (the mix), then the genres you read most. Click one for
+  that genre from the sources you read; **★ Pin this genre** keeps it first and makes it lead the mix, **+ Add a genre**
+  takes one you type. **↻ Refresh** brings other titles each time (further pages, the next genres down your list).
+- **More › Settings › Display**: *Interface size* (Small / Normal / Large / Extra large) draws text, covers and buttons
+  bigger or smaller; *Brighter small text* lightens the grey of dates, hints and counts.
+- The **GIF editor** opens with the size, speed, frame rate and loop kind you used last.
+- **New in 1.5.0**: reading sources Omega Scans, Manga District, 8muses, Multporn (a new *Comics 18+* shelf in Browse)
+  and wnacg (Chinese-language galleries); video sources Hentai AHO, Hentai Play and Gogoanime. Oppai Stream works again
+  after the site was rebuilt. A site that turns a whole country away says so ("turn your VPN on") instead of an error code.
 - **Browse** is sorted into shelves: Manga, Manhwa 18+, Doujinshi 18+ and Pictures 18+ (the pills at the top show
   one shelf). **Videos** has Anime / Hentai / 3D & animations / Live action above its list of sites. Some Live action
   sites ask for an age check in some countries (they then say to turn your VPN on) or a browser check (the app's check
@@ -52,6 +61,12 @@ Start it from MangaCracker.exe (or your shortcut). The title bar shows the versi
   (Danbooru, Gelbooru) the full-size original instead of the reduced copy shown for reading.
   **Right-click** a page (or press and hold): a small menu opens right at the mouse - **Save image** (first), *Save a
   cutout of this character*, Copy image (to the clipboard).
+  The cutout keeps the whole character (hair, face, legs) and leaves speech bubbles, captions and sound effects out;
+  a bubble lying on top of the character stays whole. Edges are cut tight to the line art (no white rim). **Clean up**
+  scans the cutout first and shows what it would change (red = white background left on, green = holes inside);
+  Apply does it, Undo takes it back. **Draw around**: *Auto (recommended)* tightens the cutout round the character by
+  itself (dark background scraps, bits of other panels go), or draw a rough loop around her - everything outside goes
+  and the edge still follows her own lines. It needs a one-time 11 MB download the first time after 1.4.20.
 - **Videos** play in mpv inside the window, with the controls under the picture: volume on the left (the app's own,
   remembered for every video); previous / −1s / play / +1s / next in the middle; speed, quality (Best = the highest the
   video has, 1080p on these sites, or one of the sizes it really has), Picture (saturation / contrast, remembered), snapshot, Record, GIF, **Loop** (blue while on: the video starts again at its end instead of going to the next episode; stays on until you switch it off), subtitles and full
@@ -80,7 +95,13 @@ Start it from MangaCracker.exe (or your shortcut). The title bar shows the versi
   all; the Delete key deletes the picked frames, or the shown one (again = the next). You can delete anywhere, also in
   the middle: the rest stay in order and the GIF never blends across where they were. Numbers never change when frames
   go. The row is the 30 s from where you paused; for other frames, close it, go to that spot in the video and press GIF.
-  Size (Tiny 2 MB / Small 5 MB / Big 10 MB), speed (0.25× to 2×), ping-pong, FPS (Auto /
+  Size (Tiny 2 MB / Small 5 MB / Big 10 MB / **480p** ~20 MB, the default / **720p** ~40 MB: the two "p" sizes keep
+  their picture size and at least 20 fps, the file may end up a little over; the others shrink to fit), speed
+  (0.25× to 2×: slow motion draws smooth in-between frames with RIFE, evenly spaced, also for crops of any shape),
+  ping-pong, **Perfect loop** (the GIF ends where the motion comes back to its start, found near the ends of the frames
+  you kept, so it wraps round without a jump; slow motion draws its in-betweens across the wrap too; when nothing
+  comes back, the end fades into the start), **Ping-pong + smooth loop** (forward and back, slowing gently into each
+  turn and out of it, so it loops with no jump and no bounce; a little longer than plain ping-pong), FPS (Auto /
   24 / 30 / 50: 50 makes smooth in-between frames), **✂ Crop** (a box over the preview: drag inside to move it, its
   edges / corners to size it, or outside to draw a new one; shapes Free / 1:1 / 4:3 / 16:9 / 9:16, its size in video
   pixels, No crop; the GIF is only that part, cut from the full-size video so it stays sharp), **Blur brush** (paint
@@ -94,7 +115,8 @@ Start it from MangaCracker.exe (or your shortcut). The title bar shows the versi
   another, Done.
   Slow motion and 50 fps get their in-between frames from **RIFE** (rife-ncnn-vulkan, rife-v4.6 model, on the
   graphics card; the same as the ScreenToGif AnimeGif presets): one run per GIF draws every pair of drawings' in-betweens.
-  Scene cuts are never blended. Shipped in `appResources/windows/rife` (not in git; copy `rife-ncnn-vulkan.exe`,
+  Scene cuts are never blended; fast action and a camera sliding past something near are not taken for cuts (a cut
+  is one jump in a calm stretch), so they get in-betweens too instead of stalling then jumping. Shipped in `appResources/windows/rife` (not in git; copy `rife-ncnn-vulkan.exe`,
   `vcomp140.dll` and `rife-v4.6\` there); without it the built-in in-betweens are used.
 - **Seek bar pictures**: point the mouse at the player's seek bar and a small picture of that moment shows above it,
   with its time, so you can find a scene without jumping around. Pictures come from the video's smallest size (quick:

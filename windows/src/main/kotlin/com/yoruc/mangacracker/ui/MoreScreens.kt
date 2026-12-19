@@ -253,6 +253,23 @@ fun SettingsScreen(nav: Nav) {
     LazyColumn(Modifier.fillMaxSize(), state = androidx.compose.foundation.lazy.rememberLazyListState(settingsStartItem), contentPadding = PaddingValues(bottom = 32.dp)) {
         item { TopTitle("Settings", nav) }
 
+        item { SectionHeader("Display") }
+        item {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                Text("Interface size", color = Mc.Text, fontSize = 15.sp)
+                Text("Text, covers and buttons, all bigger or smaller", color = Mc.Text3, fontSize = 12.5.sp)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0.9f to "Small", 1f to "Normal", 1.15f to "Large", 1.3f to "Extra large").forEach { (v, l) ->
+                        FilterPill(l, kotlin.math.abs(s.uiScale - v) < 0.01f) { Repo.updateSettings { it.copy(uiScale = v) } }
+                    }
+                }
+                SwitchRow("Brighter small text", s.brightText, sub = "Dates, hints and counts in a lighter grey that is easier to read") { v ->
+                    Repo.updateSettings { it.copy(brightText = v) }
+                }
+            }
+        }
+
         item { SectionHeader("Library") }
         item {
             Column(Modifier.padding(horizontal = 16.dp)) {

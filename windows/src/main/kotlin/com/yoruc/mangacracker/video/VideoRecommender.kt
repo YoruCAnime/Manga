@@ -28,6 +28,8 @@ object VideoRecommender {
     /** Tags of liked videos fetched for this (not VideoRepo.details: those carry a stream link that expires). */
     private val fetchedTags = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
     private var cachedAt = 0L
+    /** Goes up with every Refresh: other tags of yours first and a further page, so Refresh brings other videos. */
+    private var round = 0
 
     /** Filtered again on the way out: a switch turned on later (futanari / furry) applies to a list made before it. */
     fun cached(): List<VideoRef> = fresh(cache)
@@ -58,6 +60,8 @@ object VideoRecommender {
 
     suspend fun load(force: Boolean = false): List<VideoRef> = withContext(Dispatchers.IO) {
         if (!force && cache.isNotEmpty() && System.currentTimeMillis() - cachedAt < 3 * 3600_000L) return@withContext cached()
+        if (force && cache.isNotEmpty()) round++
+        val page = 1 + round % 2
         val favs = VideoRepo.favs.value.values.map { it.ref }
         val watched = VideoRepo.watched().take(60)
         // how much each one says about you: favourite 4, finished 3, most of it 2, a minute or more 1, a peek 0
@@ -103,11 +107,16 @@ object VideoRecommender {
             suspend fun picks(src: VideoSource, n: Int): List<Tag> {
                 val known = withTimeoutOrNull(15_000) { runCatching { src.genres() }.getOrNull() }.orEmpty()
                     .filter { !VideoSafety.badTag(it.label) && !Safety.optTag(it.label, ai = false) }
-                return top.mapNotNull { t -> known.firstOrNull { Safety.norm(it.label) == t || Safety.norm(it.id) == t } }.distinctBy { it.id }.take(n)
+                val mine = top.mapNotNull { t -> known.firstOrNull { Safety.norm(it.label) == t || Safety.norm(it.id) == t } }.distinctBy { it.id }.take(n + 4)
+                val off = if (mine.isEmpty()) 0 else round % mine.size
+                return (mine.drop(off) + mine.take(off)).take(n)
             }
             fun search(src: VideoSource, tag: Tag?) = async {
                 withTimeoutOrNull(20_000) {
-                    runCatching { if (tag == null) src.popular(1).items else src.search(SearchQuery(include = listOf(tag)), 1).items }.getOrNull()
+                    runCatching {
+                        val got = if (tag == null) src.popular(page).items else src.search(SearchQuery(include = listOf(tag)), page).items
+                        got.ifEmpty { if (page == 1) got else if (tag == null) src.popular(1).items else src.search(SearchQuery(include = listOf(tag)), 1).items }
+                    }.getOrNull()
                 }.orEmpty()
             }
             val jobs = mutableListOf<Deferred<List<VideoRef>>>()
@@ -141,8 +150,8 @@ object VideoRecommender {
                 }
             }
         }
-        cache = out.values.take(40)
-        cachedAt = System.currentTimeMillis()
+        // a Refresh that found nothing (sites down) keeps the row it had
+        if (out.isNotEmpty() || cache.isEmpty()) { cache = out.values.take(40); cachedAt = System.currentTimeMillis() }
         cache
     }
 }

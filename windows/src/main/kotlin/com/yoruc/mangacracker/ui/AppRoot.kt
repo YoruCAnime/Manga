@@ -197,7 +197,9 @@ fun AppRoot(open: String?) {
             kotlinx.coroutines.delay(1500)
             if (what == "play" || what == "series") {
                 val vs = com.yoruc.mangacracker.video.VideoSources.byId(srcId) ?: return@LaunchedEffect
-                val v = runCatching { (if (what == "series") vs.popular(1) else vs.latest(1)).items.first() }.getOrNull() ?: return@LaunchedEffect
+                // MC_PLAY_LIST=popular / MC_PLAY_INDEX=n pick another video of the list (the newest can have no video yet)
+                val pop = what == "series" || System.getenv("MC_PLAY_LIST") == "popular"
+                val v = runCatching { (if (pop) vs.popular(1) else vs.latest(1)).items.let { it[(System.getenv("MC_PLAY_INDEX")?.toIntOrNull() ?: 0).coerceIn(it.indices)] } }.getOrNull() ?: return@LaunchedEffect
                 if (what == "series") nav.videoSeries(v) else nav.player(v)
                 return@LaunchedEffect
             }

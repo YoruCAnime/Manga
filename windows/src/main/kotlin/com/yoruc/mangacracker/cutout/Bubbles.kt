@@ -10,14 +10,18 @@ import kotlin.math.min
  * round-ish blob takes the whole blob (short lines like "YUP." that the automatic rule leaves).
  */
 object Bubbles {
-    /** grey and colour spread per pixel of an RGB crop (0..255, interleaved) */
-    class Tones(rgb: FloatArray, n: Int) {
-        val g = IntArray(n); val chroma = IntArray(n)
-        init {
-            for (i in 0 until n) {
-                val r = rgb[3 * i]; val gg = rgb[3 * i + 1]; val b = rgb[3 * i + 2]
-                g[i] = ((r * 299 + gg * 587 + b * 114) / 1000).toInt()
-                chroma[i] = (max(r, max(gg, b)) - min(r, min(gg, b))).toInt()
+    /** grey and colour spread per pixel of a crop of packed 0xRRGGBB pixels; the spread only when asked (heap) */
+    class Tones(private val rgb: IntArray, private val n: Int) {
+        val g = IntArray(n) { i ->
+            val p = rgb[i]
+            val r = ((p shr 16) and 255).toFloat(); val gg = ((p shr 8) and 255).toFloat(); val b = (p and 255).toFloat()
+            ((r * 299 + gg * 587 + b * 114) / 1000).toInt()
+        }
+        val chroma by lazy {
+            IntArray(n) { i ->
+                val p = rgb[i]
+                val r = ((p shr 16) and 255).toFloat(); val gg = ((p shr 8) and 255).toFloat(); val b = (p and 255).toFloat()
+                (max(r, max(gg, b)) - min(r, min(gg, b))).toInt()
             }
         }
     }

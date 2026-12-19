@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "com.yoruc.mangacracker"
-version = "1.4.14"
+version = "1.5.0"
 
 kotlin { jvmToolchain(21) }
 
@@ -38,9 +38,10 @@ compose.desktop {
     application {
         mainClass = "com.yoruc.mangacracker.MainKt"
         // Low memory (measured: Home ~250 MB, reading ~320 MB with these vs ~280 / ~360 MB with Java's defaults):
-        // a 200 MB heap that shrinks back when idle, the serial collector (no GC threads), the quick C1 compiler only,
+        // a 320 MB ceiling (was 200: a character cutout of a big panel needs ~100 MB at its peak, "Java heap space"
+        // 2026-12-13) that shrinks back when idle, the serial collector (no GC threads), the quick C1 compiler only,
         // small thread stacks and code cache. Pictures are decoded at the size they are shown (48 MB picture cache).
-        jvmArgs += listOf("-Xms16m", "-Xmx200m", "-XX:+UseSerialGC", "-Xss256k", "-XX:MaxMetaspaceSize=128m",
+        jvmArgs += listOf("-Xms16m", "-Xmx320m", "-XX:+UseSerialGC", "-Xss256k", "-XX:MaxMetaspaceSize=128m",
             "-XX:ReservedCodeCacheSize=32m", "-XX:TieredStopAtLevel=1", "-XX:CICompilerCount=1",
             "-XX:MinHeapFreeRatio=5", "-XX:MaxHeapFreeRatio=15", "-Dsun.java2d.d3d=false", "-Dfile.encoding=UTF-8",
             // plain IPv4 sockets: a VPN that tunnels only some apps (Proton split tunnelling) ties their connections to its
@@ -50,11 +51,11 @@ compose.desktop {
             appResourcesRootDir.set(project.layout.projectDirectory.dir("appResources"))
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
             packageName = "MangaCracker"
-            packageVersion = "1.4.14"
+            packageVersion = "1.5.0"
             windows { menu = true; shortcut = true; perUserInstall = true; dirChooser = true; iconFile.set(project.file("appIcon/icon.ico")) }
             modules("java.net.http", "java.sql", "jdk.unsupported", "java.naming", "java.management", "jdk.management", "jdk.httpserver")
         }
     }
 }
 
-tasks.test { useJUnit(); testLogging { showStandardStreams = true }; maxHeapSize = "2g"; systemProperty("cutoutData", (project.findProperty("cutoutData") ?: "").toString()); systemProperty("sources", (project.findProperty("sources") ?: "").toString()); systemProperty("tags", (project.findProperty("tags") ?: "").toString()); project.properties.filterKeys { it.startsWith("crop.") }.forEach { (k, v) -> systemProperty(k, v.toString()) } }
+tasks.test { useJUnit(); testLogging { showStandardStreams = true }; maxHeapSize = (System.getenv("TEST_XMX") ?: "2g"); System.getenv("TEST_JVM")?.let { jvmArgs(it.split(" ")) }; systemProperty("cutoutData", (project.findProperty("cutoutData") ?: "").toString()); systemProperty("sources", (project.findProperty("sources") ?: "").toString()); systemProperty("tags", (project.findProperty("tags") ?: "").toString()); project.properties.filterKeys { it.startsWith("crop.") }.forEach { (k, v) -> systemProperty(k, v.toString()) } }
