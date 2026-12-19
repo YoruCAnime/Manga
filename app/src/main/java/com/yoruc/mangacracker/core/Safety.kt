@@ -11,6 +11,9 @@ object Safety {
         "low lolicon", "ijime loli", "underage", "underage uke", "underage seme", "kodomo doushi", "legal loli", "legal shota",
         "loli protagonist", "loli female lead", "lolicon protagonist", "shota protagonist", "shota uke", "shota seme",
         "shota character/s", "loli/grooming/child porn", "child rape", "child sexual abuse", "child pornography", "child prostitute",
+        // the same in Chinese / Japanese (Chinese-language galleries), and one comics site's own words for child-like characters
+        "蘿莉", "萝莉", "羅莉", "罗莉", "ロリ", "ロリコン", "正太", "ショタ", "ショタコン", "幼女", "幼童", "幼兒", "幼儿", "幼児", "園児", "女児", "男児",
+        "女童", "男童", "小學生", "小学生", "雌小鬼", "メスガキ", "mini girl", "mini male",
     )
 
     /**

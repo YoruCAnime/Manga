@@ -260,8 +260,9 @@ object AnitakuSource : VideoSource {
     }
 
     /** megaplay embed -> getSources, whose `enc` is AES-256-CBC with the key megaplay's own app.main.js carries -> HLS master. */
-    private suspend fun fromMegaplay(embed: String): VideoStream {
-        val page = doc(embed, mapOf("Referer" to "$baseUrl/"))
+    /** [site] = the page the embed sits on (Gogoanime uses the same player). */
+    internal suspend fun fromMegaplay(embed: String, site: String = "$baseUrl/"): VideoStream {
+        val page = doc(embed, mapOf("Referer" to site))
         val fileId = page.selectFirst("#megaplay-player[data-id]")?.attr("data-id").orEmpty().ifEmpty { throw SourceException("no file id") }
         val prefix = if ("/videojs/" in embed) "$PLAYER/videojs" else PLAYER
         val s = embed.substringAfter("?s=", "").substringBefore('&')

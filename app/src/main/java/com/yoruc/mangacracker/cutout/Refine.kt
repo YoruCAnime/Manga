@@ -5,7 +5,7 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * The cutout's second pass (study round 2, CLAUDE.md "cutout 2"): speech bubbles and text from the comic detector,
+ * The cutout's second pass (study round 2): speech bubbles and text from the comic detector,
  * the line-art snap, and which bubble pixels lie ON the character (those stay: Exos would rather keep a bubble over
  * her than have it filled in). Plain arrays, no Android, so the rules can be tested on the PC.
  */

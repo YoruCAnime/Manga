@@ -42,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,8 +86,44 @@ class HomeVM : ViewModel() {
         recsLoading = true
         viewModelScope.launch {
             recs = runCatching { Recommender.load(force) }.getOrDefault(recs)
+            genres = runCatching { Recommender.genres() }.getOrDefault(genres)
+            if (genre == null) recsLoading = false
+        }
+    }
+
+    /** Home's genre chips: null = the mixed "For you" row, else that genre's titles from the sources you use. */
+    var genre by mutableStateOf<String?>(null); private set
+    var genreItems by mutableStateOf<List<MangaRef>>(emptyList()); private set
+    var genres by mutableStateOf(runCatching { Recommender.genres() }.getOrDefault(emptyList())); private set
+    private var genreTurn = 0
+    private var genreJob: kotlinx.coroutines.Job? = null
+
+    fun pickGenre(g: String?) {
+        genre = g?.trim()?.lowercase()?.ifEmpty { null }; genreItems = emptyList(); genreTurn = 0
+        loadGenre()
+    }
+
+    private fun loadGenre() {
+        genreJob?.cancel()
+        val g = genre ?: run { recsLoading = false; return }
+        recsLoading = true
+        genreJob = viewModelScope.launch {
+            val got = runCatching { Recommender.forGenre(g, genreTurn) }.getOrDefault(emptyList())
+            // a Refresh that found nothing keeps the row it had
+            if (got.isNotEmpty() || genreItems.isEmpty()) genreItems = got
             recsLoading = false
         }
+    }
+
+    /** The row's Refresh button: other titles of what is shown (the mixed row or the picked genre). */
+    fun refreshRecs() { if (genre == null) loadRecs(true) else { genreTurn++; loadGenre() } }
+
+    /** Pinned genres stay first among the chips and lead the mixed row. */
+    fun pin(g: String, on: Boolean) {
+        val n = g.trim().lowercase()
+        if (n.length < 2 || Safety.isMinorTag(n)) return
+        Repo.updateSettings { s -> s.copy(favTags = if (on) (listOf(n) + s.favTags).distinct().take(12) else s.favTags - n) }
+        genres = runCatching { Recommender.genres() }.getOrDefault(genres)
     }
 
     private val asked = HashSet<String>()
@@ -126,7 +163,6 @@ fun HomeScreen(nav: Nav) {
     val library by Repo.library.collectAsState()
     val settings by Repo.settings.collectAsState()
     val continueList = remember(history) { history.values.sortedByDescending { it.time }.take(15) }
-
     PullToRefreshBox(isRefreshing = vm.refreshing, onRefresh = { vm.refresh() }, modifier = Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
@@ -173,11 +209,16 @@ fun HomeScreen(nav: Nav) {
             }
 
             // ---- Recommended ----
-            item { SectionHeader("Recommended for you", action = "Refresh", onAction = { vm.loadRecs(true) }) }
+            item { SectionHeader("Recommended for you", action = if (vm.recsLoading) "Finding…" else "↻ Refresh", onAction = { if (!vm.recsLoading) vm.refreshRecs() }) }
+            item { GenreChips(vm) }
             item {
-                if (vm.recs.isEmpty() && vm.recsLoading) ShimmerRow()
-                else if (vm.recs.isEmpty()) HintCard("Read or favourite a few titles and recommendations will follow your taste.")
-                else CardRow(vm.recs, nav, showSource = true)
+                val list = if (vm.genre == null) vm.recs else vm.genreItems
+                if (list.isEmpty() && vm.recsLoading) ShimmerRow()
+                else if (list.isEmpty()) HintCard(
+                    if (vm.genre == null) "Read or favourite a few titles and recommendations will follow your taste."
+                    else "Nothing new for \"${vm.genre}\" on the sources you read. Try another genre."
+                )
+                else CardRow(list, nav, showSource = true)
             }
 
             // ---- Popular per source ----
@@ -203,6 +244,60 @@ fun HomeScreen(nav: Nav) {
         // petals / leaves / snow / fireflies and night stars drifting over Home (Settings › Home screen)
         SeasonLayer(Modifier.fillMaxSize())
     }
+}
+
+/** "For you", the genres you read most (pinned ones first, ★) and a box to add one of your own. */
+@Composable
+private fun GenreChips(vm: HomeVM) {
+    val settings by Repo.settings.collectAsState()
+    var adding by remember { mutableStateOf(false) }
+    var text by remember { mutableStateOf("") }
+    fun add() {
+        val g = text.trim().lowercase()
+        if (g.length >= 2) { vm.pin(g, true); vm.pickGenre(g) }
+        text = ""; adding = false
+    }
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 10.dp),
+    ) {
+        item(key = "-all") { GenrePill("For you", selected = vm.genre == null) { vm.pickGenre(null) } }
+        items(vm.genres, key = { it }) { g ->
+            GenrePill((if (g in settings.favTags) "★ " else "") + g.replaceFirstChar { it.uppercase() }, selected = vm.genre == g) { vm.pickGenre(g) }
+        }
+        vm.genre?.let { g ->
+            item(key = "-pin") {
+                val on = g in settings.favTags
+                ChipButton(if (on) "Unpin" else "★ Pin this genre") { vm.pin(g, !on) }
+            }
+        }
+        item(key = "-add") {
+            if (!adding) ChipButton("+ Add a genre") { adding = true }
+            else Row(verticalAlignment = Alignment.CenterVertically) {
+                val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                androidx.compose.foundation.text.BasicTextField(
+                    text, { text = it.take(30) }, singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = Mc.Text, fontSize = 13.sp),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(Mc.Blue),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }),
+                    modifier = Modifier.width(150.dp).clip(RoundedCornerShape(50)).background(Mc.Card2).padding(horizontal = 12.dp, vertical = 6.dp)
+                        .focusRequester(focus),
+                )
+                Spacer(Modifier.width(6.dp))
+                ChipButton("Add") { add() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChipButton(label: String, onClick: () -> Unit) {
+    Text(
+        label, color = Mc.Text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(Mc.Card2).clickable(onClick = onClick).padding(horizontal = 11.dp, vertical = 5.dp),
+    )
 }
 
 private fun greeting(): String {
