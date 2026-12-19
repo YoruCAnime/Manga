@@ -14,5 +14,5 @@ data class AppRelease(
 )
 
 object AppUpdate {
-    const val current: String = "1.5.0 (Windows)"
+    const val current: String = "1.5.1 (Windows)"
 }
