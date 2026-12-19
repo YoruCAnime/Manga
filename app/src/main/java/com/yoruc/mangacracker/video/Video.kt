@@ -85,12 +85,12 @@ interface VideoSource {
 }
 
 object VideoSources {
-    val all: List<VideoSource> = listOf(AnikotoSource, AnimeHeavenSource, AnitakuSource, HentaigasmSource, OppaiStreamSource, MuchoHentaiSource, HentaiMamaSource, HstreamSource, HentaiHavenSource, NsfwR34Source, PorcoreSource, SfmCompileSource, Rule34VideoSource, SpankBangSource, MissAvSource, SupJavSource, JavGuruSource, XvSource, XnSource)
+    val all: List<VideoSource> = listOf(AnikotoSource, AnimeHeavenSource, AnitakuSource, HentaigasmSource, OppaiStreamSource, MuchoHentaiSource, HentaiMamaSource, HstreamSource, HentaiHavenSource, NsfwR34Source, PorcoreSource, SfmCompileSource, Rule34VideoSource, SpankBangSource, MissAvSource, SupJavSource, JavGuruSource, XvSource, XnSource, HahoSource, HentaiPlaySource, GogoanimeSource)
     fun byId(id: String) = all.firstOrNull { it.id == id }
 
     /** The groups of the Videos tab, in order. */
     val categories = listOf("Anime", "Hentai", "3D & animations", "Live action")
-    private val anime = setOf("anikoto", "animeheaven", "animepahe", "allanime", "anitaku")
+    private val anime = setOf("anikoto", "animeheaven", "animepahe", "allanime", "anitaku", "gogoanime")
     private val threeD = setOf("nsfwr34", "porcore", "sfmcompile", "rule34video")
     private val live = setOf("xvideos", "xnxx", "spankbang", "missav", "supjav", "javguru")
 

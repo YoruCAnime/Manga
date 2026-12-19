@@ -34,6 +34,8 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.RemoveCircle
@@ -83,6 +85,7 @@ import com.yoruc.mangacracker.cutout.CutoutModels
 import com.yoruc.mangacracker.cutout.Mask
 import com.yoruc.mangacracker.cutout.Nets
 import com.yoruc.mangacracker.cutout.OrtNets
+import com.yoruc.mangacracker.cutout.Refine
 import com.yoruc.mangacracker.ui.theme.Mc
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -98,6 +101,8 @@ class CutoutRequest(val url: String, val fx: Float, val fy: Float, val folder: S
 private sealed class Edit {
     class Tap(val p: Cutter.Point) : Edit()
     class Brush(val pts: FloatArray, val r: Float, val erase: Boolean) : Edit()
+    /** Clean up, applied after its scan was shown: paper / white rim taken away, holes filled */
+    class Clean(val c: Refine.Cleanup) : Edit()
 }
 
 private enum class Tool { ADD, REMOVE, ERASE, RESTORE }
@@ -126,6 +131,8 @@ fun CutoutScreen(req: CutoutRequest, onClose: () -> Unit) {
     var brushDp by remember { mutableStateOf(14f) }
     var preview by remember { mutableStateOf(false) }
     var alphaNow by remember { mutableStateOf<FloatArray?>(null) }
+    /** Clean up's scan, shown on the picture until Apply / Cancel (Exos: "make sure it scans before u do it") */
+    var scan by remember { mutableStateOf<Refine.Cleanup?>(null) }
     val edits = remember { mutableStateListOf<Edit>() }
     /** the models' answer for a list of taps, so brush strokes never run them again */
     var base by remember { mutableStateOf<Pair<List<Cutter.Point>, FloatArray>?>(null) }
@@ -142,7 +149,13 @@ fun CutoutScreen(req: CutoutRequest, onClose: () -> Unit) {
         }
         val a = withContext(Dispatchers.Default) {
             val a = b.copyOf()
-            list.filterIsInstance<Edit.Brush>().forEach { Mask.paint(a, j.w, j.h, it.pts, it.r, if (it.erase) 0f else 1f) }
+            list.forEach { e ->
+                when (e) {
+                    is Edit.Brush -> Mask.paint(a, j.w, j.h, e.pts, e.r, if (e.erase) 0f else 1f)
+                    is Edit.Clean -> e.c.apply(a).copyInto(a)
+                    else -> {}
+                }
+            }
             a
         }
         alphaNow = a
@@ -150,9 +163,9 @@ fun CutoutScreen(req: CutoutRequest, onClose: () -> Unit) {
         phase = null
     }
 
-    LaunchedEffect(alphaNow, preview) {
+    LaunchedEffect(alphaNow, preview, scan) {
         val j = job; val a = alphaNow
-        if (j != null && a != null) shown = withContext(Dispatchers.Default) { overlay(j, a, preview) }
+        if (j != null && a != null) shown = withContext(Dispatchers.Default) { overlay(j, a, preview, scan) }
     }
 
     LaunchedEffect(ready) {
@@ -188,7 +201,7 @@ fun CutoutScreen(req: CutoutRequest, onClose: () -> Unit) {
                 }
             }
             when {
-                !ready -> DownloadCard(downloading, error) {
+                !ready -> DownloadCard(downloading, error, CutoutModels.missingBytes(ctx), CutoutModels.files.filter { it.name != CutoutModels.TEXT }.all { java.io.File(CutoutModels.dir(ctx), it.name).length() == it.size }) {
                     error = null
                     scope.launch {
                         runCatching { CutoutModels.download(ctx) { d, t -> downloading = d to t } }
@@ -201,12 +214,12 @@ fun CutoutScreen(req: CutoutRequest, onClose: () -> Unit) {
                     Box(Modifier.weight(1f).fillMaxWidth().padding(8.dp)) {
                         val b = shown
                         val brush = tool == Tool.ERASE || tool == Tool.RESTORE
-                        if (b != null) Picture(b, if (preview) emptyList() else edits, brush && !preview, tool == Tool.ERASE, brushDp,
+                        if (b != null) Picture(b, if (preview) emptyList() else edits, brush && !preview && scan == null, tool == Tool.ERASE, brushDp,
                             onTap = { x, y ->
-                                if (phase == null && !preview && !brush) { edits += Edit.Tap(Cutter.Point(x, y, tool == Tool.ADD)); scope.launch { redo() } }
+                                if (phase == null && !preview && !brush && scan == null) { edits += Edit.Tap(Cutter.Point(x, y, tool == Tool.ADD)); scope.launch { redo() } }
                             },
                             onStroke = { pts, r ->
-                                if (phase == null && !preview) { edits += Edit.Brush(pts, r, tool == Tool.ERASE); scope.launch { redo() } }
+                                if (phase == null && !preview && scan == null) { edits += Edit.Brush(pts, r, tool == Tool.ERASE); scope.launch { redo() } }
                             })
                         phase?.let {
                             Column(Modifier.align(Alignment.Center).clip(RoundedCornerShape(12.dp)).background(Color(0xE60B1622)).padding(20.dp),
@@ -218,18 +231,40 @@ fun CutoutScreen(req: CutoutRequest, onClose: () -> Unit) {
                         }
                     }
                     if (job != null) {
+                        val sc = scan
                         Text(when {
+                            sc != null && sc.empty -> "Clean up found nothing to fix: no white edges and no holes."
+                            sc != null -> listOfNotNull(
+                                if (sc.paperN > 0) "Red: white background still on the cutout (${max(1, sc.paperN * 100 / max(1, sc.keptN))} % of it) - taken away." else null,
+                                if (sc.holeCount > 0) "Green: ${sc.holeCount} hole${if (sc.holeCount == 1) "" else "s"} inside - filled in." else null,
+                            ).joinToString(" ") + " Apply?"
                             preview -> "This is what Save keeps."
                             tool == Tool.ADD -> "Tap a part that is missing to add it."
-                            tool == Tool.REMOVE -> "Tap a part that shouldn't be there (a speech bubble goes whole)."
+                            tool == Tool.REMOVE -> "Tap a part that shouldn't be there: a patch closed in by lines goes exactly, a speech bubble goes whole."
                             tool == Tool.ERASE -> "Paint over what should go; it's removed when you lift your finger. Two fingers zoom."
                             else -> "Paint over what should come back. Two fingers zoom."
                         }, color = Mc.Text3, fontSize = 12.5.sp, modifier = Modifier.padding(horizontal = 16.dp))
                         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            ModeButton("Add", Icons.Rounded.AddCircle, tool == Tool.ADD) { tool = Tool.ADD }
-                            ModeButton("Remove", Icons.Rounded.RemoveCircle, tool == Tool.REMOVE) { tool = Tool.REMOVE }
-                            ModeButton("Erase", Icons.Rounded.Brush, tool == Tool.ERASE) { tool = Tool.ERASE }
-                            ModeButton("Restore", Icons.Rounded.AutoFixHigh, tool == Tool.RESTORE) { tool = Tool.RESTORE }
+                            if (sc != null) {
+                                if (!sc.empty) ModeButton("Apply", Icons.Rounded.Check, true) {
+                                    edits += Edit.Clean(sc); scan = null; scope.launch { redo() }
+                                }
+                                ModeButton(if (sc.empty) "OK" else "Cancel", Icons.Rounded.Close, false) { scan = null }
+                            } else {
+                                ModeButton("Add", Icons.Rounded.AddCircle, tool == Tool.ADD) { tool = Tool.ADD }
+                                ModeButton("Remove", Icons.Rounded.RemoveCircle, tool == Tool.REMOVE) { tool = Tool.REMOVE }
+                                ModeButton("Erase", Icons.Rounded.Brush, tool == Tool.ERASE) { tool = Tool.ERASE }
+                                ModeButton("Restore", Icons.Rounded.AutoFixHigh, tool == Tool.RESTORE) { tool = Tool.RESTORE }
+                                ModeButton("Clean up", Icons.Rounded.CleaningServices, false) {
+                                    val j = job; val a = alphaNow
+                                    if (j != null && a != null && phase == null) scope.launch {
+                                        phase = "Scanning for white edges and holes…"
+                                        preview = false
+                                        scan = withContext(Dispatchers.Default) { j.scanCleanup(a) }
+                                        phase = null
+                                    }
+                                }
+                            }
                         }
                         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (tool == Tool.ERASE || tool == Tool.RESTORE) {
@@ -240,11 +275,11 @@ fun CutoutScreen(req: CutoutRequest, onClose: () -> Unit) {
                                     }
                                 }
                             }
-                            IconButton(enabled = edits.isNotEmpty() && phase == null, onClick = { edits.removeAt(edits.lastIndex); scope.launch { redo() } }) {
+                            IconButton(enabled = edits.isNotEmpty() && phase == null && scan == null, onClick = { edits.removeAt(edits.lastIndex); scope.launch { redo() } }) {
                                 Icon(Icons.AutoMirrored.Rounded.Undo, "Undo", tint = if (edits.isNotEmpty()) Mc.Text2 else Mc.Text3)
                             }
                             Spacer(Modifier.weight(1f))
-                            Button(enabled = cut != null && phase == null, onClick = {
+                            Button(enabled = cut != null && phase == null && scan == null, onClick = {
                                 val c = cut ?: return@Button
                                 scope.launch {
                                     runCatching { ImageSaver.savePng(ctx, Bitmap.createBitmap(c.first, c.second, c.third, Bitmap.Config.ARGB_8888), req.folder, req.name) }
@@ -263,10 +298,11 @@ fun CutoutScreen(req: CutoutRequest, onClose: () -> Unit) {
 }
 
 @Composable
-private fun DownloadCard(progress: Pair<Long, Long>?, error: String?, onStart: () -> Unit) {
+private fun DownloadCard(progress: Pair<Long, Long>?, error: String?, missing: Long, update: Boolean, onStart: () -> Unit) {
     Column(Modifier.padding(16.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Mc.Card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("One-time download", color = Mc.Text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-        Text("Cutouts are made on your phone by two picture models (${CutoutModels.totalBytes / 1_000_000} MB, best on Wi-Fi). " +
+        Text(if (update) "Cutout update" else "One-time download", color = Mc.Text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        Text(if (update) "A small model that finds speech bubbles and text, so they stay out of your cutouts (${(missing + 999_999) / 1_000_000} MB). " +
+            "Nothing you cut out leaves the phone." else "Cutouts are made on your phone by picture models (${(missing + 999_999) / 1_000_000} MB, best on Wi-Fi). " +
             "Nothing you cut out leaves the phone.", color = Mc.Text2, fontSize = 13.5.sp)
         error?.let { Text(it, color = Mc.Orange, fontSize = 13.sp) }
         if (progress != null) {
@@ -379,13 +415,20 @@ private fun Picture(
     }
 }
 
-/** The panel with the cutout at full strength and the rest faint, for checking and fixing ([alone]: the cutout only). */
-private fun overlay(j: Cutter.Job, a: FloatArray, alone: Boolean): Bitmap {
+/**
+ * The panel with the cutout at full strength and the rest faint, for checking and fixing ([alone]: the cutout only);
+ * with a Clean up [scan]: what it would take away in red, the holes it would fill in green.
+ */
+private fun overlay(j: Cutter.Job, a: FloatArray, alone: Boolean, scan: Refine.Cleanup? = null): Bitmap {
     val out = IntArray(j.w * j.h)
     for (y in 0 until j.h) for (x in 0 until j.w) {
         val i = y * j.w + x
         val al = a[i].coerceIn(0f, 1f)
         val p = j.px[(y + j.box.y0) * j.pw + x + j.box.x0]
+        if (scan != null && (scan.paper[i] || scan.holes[i])) {
+            out[i] = if (scan.paper[i]) 0xFFFF3B6B.toInt() else 0xFF3EDC6A.toInt()
+            continue
+        }
         val k = if (alone) al else 0.22f + 0.78f * al
         out[i] = ((k * 255).roundToInt() shl 24) or (p and 0xFFFFFF)
     }

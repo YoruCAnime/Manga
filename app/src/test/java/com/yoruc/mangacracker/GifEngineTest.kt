@@ -53,10 +53,13 @@ class GifEngineTest {
         val f1 = IntArray(w * h) { i -> val x = i % w; val y = i / w; if (x < 100) (x * 2 shl 16) or (y * 2 shl 8) or 128 else rnd.nextInt(0xFFFFFF) }
         val f2 = f1.copyOf().also { for (y in 30 until 60) for (x in 20 until 80) it[y * w + x] = 0xFF2040 }
         val pal = Palette.build(listOf(f1, f2), 256)
-        val fw = FrameWriter(w, h, pal, 0)
+        val out = File(root, "roundtrip_writer.gif").apply { parentFile.mkdirs() }
+        val fw = FrameWriter(w, h, pal, 0, out)
         val q1 = GifMaker.quantize(f1, w, h, pal, 0f); val q2 = GifMaker.quantize(f2, w, h, pal, 0f)
         fw.add(q1, 4); fw.add(q1, 4); fw.add(q2, 3)
-        val bytes = fw.finish()
+        val n = fw.finish()
+        assertEquals("size counted", out.length(), n)
+        val bytes = out.readBytes()
         val (dw, dh, dec) = decode(bytes)
         assertEquals(w, dw); assertEquals(h, dh)
         assertEquals("unchanged frame merged", 2, dec.size)

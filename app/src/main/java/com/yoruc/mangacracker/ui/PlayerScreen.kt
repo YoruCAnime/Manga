@@ -461,7 +461,7 @@ fun PlayerScreen(nav: Nav, key: String) {
     fun makeGif(g: GifEdit) {
         val d = vm.details ?: return
         val strip = g.strip
-        val req = GifRequest(g.a, g.b, GifOptions(g.speed, g.pingPong, g.size, g.fps),
+        val req = GifRequest(g.a, g.b, GifOptions(g.speed, g.pingPong, g.size, g.fps, g.perfectLoop && !g.pingPong),
             cut = if (strip != null) g.deleted else emptySet(), stripMs = strip?.startMs ?: 0, stripFps = strip?.frames?.fps ?: 30.0)
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         var lastPct = -1; var lastStage = ""

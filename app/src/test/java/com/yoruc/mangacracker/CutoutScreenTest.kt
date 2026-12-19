@@ -59,7 +59,10 @@ class CutoutScreenTest {
         val c = cases.first { it["case"]!!.jsonPrimitive.int == (System.getProperty("cutoutCase")?.toIntOrNull() ?: 2) }
         val name = "case%02d".format(c["case"]!!.jsonPrimitive.int)
         val w = c["w"]!!.jsonPrimitive.int.toFloat(); val h = c["h"]!!.jsonPrimitive.int.toFloat()
-        val req = CutoutRequest("file:" + File(dir, "parity/$name.png").path, c["x"]!!.jsonPrimitive.int / w, c["y"]!!.jsonPrimitive.int / h, "Cutout test", name)
+        // CUTOUT_PAGE=dir (inside cutoutData) with page.png + tap.txt "fx fy": a user's page instead of a study case
+        val page = System.getenv("CUTOUT_PAGE")?.let { File(dir, it) }?.takeIf { File(it, "page.png").isFile }
+        val req = if (page != null) File(page, "tap.txt").readText().trim().split(" ").map { it.toFloat() }.let { (fx, fy) -> CutoutRequest("file:" + File(page, "page.png").path, fx, fy, "Cutout test", page.name) }
+            else CutoutRequest("file:" + File(dir, "parity/$name.png").path, c["x"]!!.jsonPrimitive.int / w, c["y"]!!.jsonPrimitive.int / h, "Cutout test", name)
 
         rule.mainClock.autoAdvance = false
         var step by androidx.compose.runtime.mutableStateOf(0)
@@ -96,6 +99,17 @@ class CutoutScreenTest {
         shot("65_cutout_brush_erased")
         rule.onAllNodesWithContentDescription("Undo", useUnmergedTree = true)[0].performClick(); pump(2000)
         shot("66_cutout_brush_undone")
+        // Clean up: scans first (red = white background it would take away, green = holes it would fill), then Apply
+        rule.onAllNodesWithText("Clean up", useUnmergedTree = true)[0].performClick(); pump(300)
+        while (waited < 240_000 && has("Scanning")) { pump(500); waited += 500 }
+        pump(1500)
+        assertTrue("scan shown", has("Apply?") || has("found nothing"))
+        shot("67_cutout_cleanup_scan")
+        if (has("Apply?")) {
+            rule.onAllNodesWithText("Apply", useUnmergedTree = true)[0].performClick(); pump(2500)
+            assertTrue("back to the tools", has("Clean up"))
+            shot("68_cutout_cleanup_applied")
+        }
         CutoutModels.dirOverride = null
     }
 }

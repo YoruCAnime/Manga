@@ -38,6 +38,8 @@ abstract class LiveSite(
         // a tag / page the site doesn't have (404) = an empty list, not an error
         val (code, body) = pace.run { Http.getRaw(url) }
         if (code == 404) return Jsoup.parse("", url)
+        // the site's own country block (a plain "not available in your region" page), not a bot check
+        if (code == 403 && "not available in your region" in body) throw SourceException("$name is not available in your country. Turn your VPN on and refresh.")
         if (code !in 200..299) throw SourceException("$name answered $code")
         val doc = Jsoup.parse(body, url)
         if (pages.size > 40) pages.clear()

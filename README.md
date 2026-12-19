@@ -68,11 +68,15 @@ below.
   end). **Hide titles I've finished** (Settings → Library, off by default) takes finished titles out of Browse, Home
   and search; Library and History keep them.
 - **Character cutout** (long-press a page → *Save a cutout of this character*): the character under your finger is
-  cut out of its panel and saved as a transparent PNG next to the title's saved pages. It runs on the phone with two
-  picture models, downloaded once the first time (220 MB, best on Wi-Fi):
+  cut out of its panel and saved as a transparent PNG next to the title's saved pages. It runs on the phone with three
+  picture models, downloaded once the first time (232 MB, best on Wi-Fi):
   [anime-seg](https://huggingface.co/skytnt/anime-seg) (SkyTNT, Apache-2.0) draws the outline of every character in
-  the panel, and [MobileSAM](https://huggingface.co/Acly/MobileSAM) (Apache-2.0) picks the one you pressed when two
-  touch. Speech bubbles full of text and stray bits are left out by themselves. The window shows the panel with
+  the panel, [MobileSAM](https://huggingface.co/Acly/MobileSAM) (Apache-2.0) picks the one you pressed when two
+  touch, and the [comic text and bubble detector](https://huggingface.co/ogkalu/comic-text-and-bubble-detector)
+  (ogkalu, Apache-2.0) finds speech bubbles, captions and sound effects. The whole character is kept (hair, face,
+  legs), with only another character touching it cut off; bubbles and text are left out, except a bubble lying on
+  top of the character, which stays whole. Edges are cut tight to the line art (no white rim); **Clean up** scans the cutout first
+  and shows what it would change (red = white background left on, green = holes inside), then Apply or Cancel. The window shows the panel with
   everything that is not kept dimmed: **Add** + a tap brings back a missing part, **Remove** + a tap drops one (a
   speech bubble goes whole), the **Erase** brush removes whatever you paint over (it is highlighted while you paint
   and goes when you lift your finger), **Restore** paints parts back, S / M / L brush sizes, two fingers zoom in for
@@ -99,12 +103,16 @@ below.
   **Record** (tap to start, tap to stop: that part is saved as an MP4 clip to Movies/MangaCracker).
 - **Tabs keep the list you came from**: hold a title in a source's list or in Videos › *Open in new tab*: it joins your
   tabs without leaving the list, and the list itself becomes a tab (its titles lined up after it), so you come back to
-  it exactly as you left it. **Browse** is sorted into Manga, Manhwa 18+, Doujinshi 18+ and Pictures 18+; **Videos**
+  it exactly as you left it. **Browse** is sorted into Manga, Manhwa 18+, Doujinshi 18+, Comics 18+ and Pictures 18+; **Videos**
   into Anime / Hentai / 3D & animations. Every video card has an **Episodes** button on its picture (the name under it
   opens the show too; the picture plays). **Library › Saved** keeps the authors, artists and circles you star (☆ next
   to the name on a title's page) and searches you save ("☆ Save" in a source's or the Videos search: a studio, a tag).
   The reader always shows **‹ Prev · page and % of the chapter · Next ›** at the bottom, and both buttons again at the
   end of every chapter. New sites: MangaDex, Toonily, Pururin, IMHentai; videos Anitaku, Hstream, HentaiHaven.
+  **New in 1.15.0**: Omega Scans, Manga District, Hentai Webtoon, HentaiHere, Doujins.com, wnacg (Chinese-language
+  galleries), 8muses and Multporn (Comics 18+); videos Hentai AHO, Hentai Play and Gogoanime. Oppai Stream works again.
+  **Home**: genre chips over the recommendations (pin your own with ★, add any genre) and a Refresh button that brings
+  other titles each time. **Settings › Display**: interface size and brighter small text.
 - **Music** (own tab): type an anime and pick it from the suggestions (AniList, as you type: covers, format, year).
   Its page plays **every opening and ending in full**: **This season** or **All seasons** (the whole show in one
   list, season after season, each song once), all of them or only Openings / Endings, in order or **Shuffle**. The

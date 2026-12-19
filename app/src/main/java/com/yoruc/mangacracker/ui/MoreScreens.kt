@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -257,6 +258,23 @@ fun SettingsScreen(nav: Nav) {
 
         item { SectionHeader("App updates") }
         item { AppUpdateCard() }
+
+        item { SectionHeader("Display") }
+        item {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                Text("Interface size", color = Mc.Text, fontSize = 15.sp)
+                Text("Text, covers and buttons, all bigger or smaller", color = Mc.Text3, fontSize = 12.5.sp)
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0.9f to "Small", 1f to "Normal", 1.15f to "Large", 1.3f to "Extra large").forEach { (v, l) ->
+                        FilterPill(l, kotlin.math.abs(s.uiScale - v) < 0.01f) { Repo.updateSettings { it.copy(uiScale = v) } }
+                    }
+                }
+                SwitchRow("Brighter small text", s.brightText, sub = "Dates, hints and counts in a lighter grey that is easier to read") { v ->
+                    Repo.updateSettings { it.copy(brightText = v) }
+                }
+            }
+        }
 
         item { SectionHeader("Library") }
         item {

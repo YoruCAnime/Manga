@@ -5,6 +5,24 @@ import kotlin.math.sqrt
 
 /** Small float-image tools for the cutout (row-major w x h arrays), no Android needed. */
 object Mask {
+    /** [resize] then > 0, without the full float map in between. */
+    fun resizeBits(src: FloatArray, w: Int, h: Int, nw: Int, nh: Int): BooleanArray {
+        val out = BooleanArray(nw * nh)
+        val sx = w.toFloat() / nw; val sy = h.toFloat() / nh
+        for (y in 0 until nh) {
+            val fy = ((y + 0.5f) * sy - 0.5f).coerceIn(0f, (h - 1).toFloat())
+            val y0 = fy.toInt(); val y1 = min(y0 + 1, h - 1); val ty = fy - y0
+            for (x in 0 until nw) {
+                val fx = ((x + 0.5f) * sx - 0.5f).coerceIn(0f, (w - 1).toFloat())
+                val x0 = fx.toInt(); val x1 = min(x0 + 1, w - 1); val tx = fx - x0
+                val a = src[y0 * w + x0] * (1 - tx) + src[y0 * w + x1] * tx
+                val b = src[y1 * w + x0] * (1 - tx) + src[y1 * w + x1] * tx
+                out[y * nw + x] = a * (1 - ty) + b * ty > 0f
+            }
+        }
+        return out
+    }
+
     /** Bilinear resize of a w x h float map to nw x nh (pixel centres aligned, like cv2.resize). */
     fun resize(src: FloatArray, w: Int, h: Int, nw: Int, nh: Int): FloatArray {
         val out = FloatArray(nw * nh)

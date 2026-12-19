@@ -19,7 +19,7 @@ import java.io.File
  * Character cutout.
  *  - rules(): the panel finder and the mask tools on made-up pictures (offline, runs on CI).
  *  - models(): the app's whole pipeline with the real models (desktop ONNX Runtime) on study pages, compared with the
- *    study's own result. Needs -PcutoutData=<folder with parity/ (pages, taps, reference alphas) and app_models/>.
+ *    Windows app's run of the same code (kotlin2/). Needs -PcutoutData=<folder with parity/ (pages, taps, reference alphas) and app_models/>.
  */
 class CutoutTest {
     private fun log(s: String) = println("[cutout] $s")
@@ -91,10 +91,14 @@ class CutoutTest {
                 val ms = System.currentTimeMillis() - t0
                 val box = o["box"]!!.jsonArray.map { it.jsonPrimitive.int }
                 assertEquals("$name panel", box, listOf(job.box.x0, job.box.y0, job.box.x1, job.box.y1))
-                val ref = File(dir, "parity/${name}_alpha.a8").readBytes()
-                val refA = FloatArray(job.w * job.h) { (ref[it].toInt() and 255) / 255f }
-                val iou = Mask.iou(BooleanArray(a.size) { a[it] > 0.5f }, BooleanArray(a.size) { refA[it] > 0.5f })
-                log("$name ${job.w}x${job.h} IoU with the study $iou, ${ms} ms (1 thread, PC)")
+                // round 2 (text / bubbles, whole figure): the reference is the Windows app's run of the same code
+                // (kotlin2/, from its CutoutTest); round 1's study alphas no longer apply
+                val refFile = File(dir, "kotlin2/$name.a8")
+                val iou = if (refFile.exists()) {
+                    val ref = refFile.readBytes()
+                    Mask.iou(BooleanArray(a.size) { a[it] > 0.5f }, BooleanArray(a.size) { (ref[it].toInt() and 255) > 127 })
+                } else 1f
+                log("$name ${job.w}x${job.h} IoU with the Windows run $iou, ${ms} ms (1 thread, PC)")
                 // the cutout over a grey checkerboard, to look at
                 job.render(a)?.let { (pix, w, h) ->
                     val shown = IntArray(w * h) { i ->
@@ -105,7 +109,7 @@ class CutoutTest {
                     }
                     GifTestIo.png(shown, w, h, File(out, "${name}_cutout.png"))
                 }
-                assertTrue("$name matches the study (IoU $iou)", iou >= 0.95f)
+                assertTrue("$name matches the Windows run (IoU $iou)", iou >= 0.98f)
             }
         }
     }

@@ -1,6 +1,9 @@
 package com.yoruc.mangacracker.ui.theme
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -22,7 +25,9 @@ object Mc {
     val Orange = Color(0xFFF79A63)
     val Text = Color(0xFFEDF1F5)
     val Text2 = Color(0xFF9FADBD)
-    val Text3 = Color(0xFF6B7C8F)
+    /** Settings > Display > Brighter small text */
+    var bright by androidx.compose.runtime.mutableStateOf(false)
+    val Text3: Color get() = if (bright) Color(0xFF93A4B7) else Color(0xFF6B7C8F)
 
     /** Pastel pill colour for a genre name (stable per name), like AniList's genre tags. */
     fun genreColor(name: String): Color {
@@ -72,5 +77,12 @@ private val type = Typography(
 
 @Composable
 fun MangaCrackerTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = scheme, typography = type, content = content)
+    val s by com.yoruc.mangacracker.core.Repo.settings.collectAsState()
+    androidx.compose.runtime.SideEffect { Mc.bright = s.brightText }
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    val scale = s.uiScale.coerceIn(0.85f, 1.5f)
+    // Settings > Display > Interface size: the whole window drawn bigger (text, covers, buttons alike)
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density * scale, d.fontScale),
+    ) { MaterialTheme(colorScheme = scheme, typography = type, content = content) }
 }

@@ -75,7 +75,9 @@ class GifEdit(val spanStart: Long, val spanEnd: Long) {
     var b by mutableLongStateOf(spanEnd)
     var speed by mutableFloatStateOf(1f)
     var pingPong by mutableStateOf(false)
-    var size by mutableStateOf(GifSize.SMALL)
+    /** Ends where the motion comes back to the start (gif/Loop.kt); not with ping-pong. */
+    var perfectLoop by mutableStateOf(false)
+    var size by mutableStateOf(GifSize.P480)
     /** Frames per second picked (0 = auto: the size's own, lowered when needed to fit). */
     var fps by mutableIntStateOf(0)
     /** One frame of the video in ms (from the player; 24 fps when it doesn't say), for the -1 / +1 frame buttons. */
@@ -215,7 +217,7 @@ fun GifPanel(
                 }
                 LinearProgressIndicator(progress = { g.fraction.coerceIn(0f, 1f) }, color = Mc.Blue, trackColor = Mc.Line,
                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(6.dp).clip(RoundedCornerShape(3.dp)))
-                Text("${speedText(g.speed)}${if (g.pingPong) " · ping-pong" else ""} · ${fpsText(g.fps)} · ${g.size.label} (up to ${g.size.maxBytes / 1_000_000} MB)",
+                Text("${speedText(g.speed)}${if (g.pingPong) " · ping-pong" else ""}${if (g.perfectLoop) " · perfect loop" else ""} · ${fpsText(g.fps)} · ${g.size.label} (${if (g.size.keepsPicture) "about" else "up to"} ${g.size.maxBytes / 1_000_000} MB)",
                     color = Mc.Text3, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
             }
             res != null -> Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -243,18 +245,19 @@ fun GifPanel(
                 Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Speed", color = Mc.Text3, fontSize = 12.sp, modifier = Modifier.width(44.dp))
                     GIF_SPEEDS.forEach { s -> Chip(speedText(s), g.speed == s) { g.speed = s } }
-                    Spacer(Modifier.width(10.dp))
-                    Chip("⇄  Ping-pong", g.pingPong) { g.pingPong = !g.pingPong }
                 }
                 Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("FPS", color = Mc.Text3, fontSize = 12.sp, modifier = Modifier.width(44.dp))
                     GIF_FPS.forEach { f -> Chip(if (f == 0) "Auto" else "$f", g.fps == f) { g.fps = f } }
                     Spacer(Modifier.width(10.dp))
+                    Chip("⇄  Ping-pong", g.pingPong) { g.pingPong = !g.pingPong; if (g.pingPong) g.perfectLoop = false }
+                    Chip("∞  Perfect loop", g.perfectLoop) { g.perfectLoop = !g.perfectLoop; if (g.perfectLoop) g.pingPong = false }
+                    Spacer(Modifier.width(10.dp))
                     Text(if (g.fps > 30) "extra frames made in between: smooth" else if (g.fps == 0) "fits the size" else "", color = Mc.Text3, fontSize = 12.sp)
                 }
                 Row(Modifier.padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Size", color = Mc.Text3, fontSize = 12.sp, modifier = Modifier.width(44.dp))
-                    GifSize.entries.forEach { s -> Chip("${s.label} · ${s.maxBytes / 1_000_000} MB", g.size == s) { g.size = s } }
+                    GifSize.entries.forEach { s -> Chip(sizeText(s), g.size == s) { g.size = s } }
                     Spacer(Modifier.weight(1f))
                     // every frame one by one: delete the ones before / after / in between
                     BigChip(Icons.Rounded.ContentCut, if (g.strip != null && g.deleted.isNotEmpty()) "Frames (${g.deleted.size} out)" else "Frames", Mc.Card2, onFrames)
@@ -367,3 +370,6 @@ private fun RangeBar(g: GifEdit, onPreview: (Long, Boolean, Int) -> Unit, modifi
         }
     }
 }
+
+/** A size chip: "480p · ~20 MB" (the picture is kept, the file about that), "Small · 5 MB". */
+private fun sizeText(s: GifSize) = "${s.label} · ${if (s.keepsPicture) "~" else ""}${s.maxBytes / 1_000_000} MB"
