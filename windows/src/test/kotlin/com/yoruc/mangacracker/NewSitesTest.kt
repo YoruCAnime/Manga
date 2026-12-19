@@ -50,8 +50,11 @@ class NewSitesTest {
                 println("[new] $id tag search: ${r?.items?.size} titles")
             }
             // a title with chapters to read here (the most popular ones can be official-only links)
-            val ref = shown.take(5).firstOrNull { r -> !s.hasChapters || step(id, "chapters of one") { s.chapters(r) }.orEmpty().isNotEmpty() } ?: shown.firstOrNull() ?: return@forEach
-            val d = step(id, "details") { s.details(ref) } ?: return@forEach
+            var ref = shown.take(5).firstOrNull { r -> !s.hasChapters || step(id, "chapters of one") { s.chapters(r) }.orEmpty().isNotEmpty() } ?: shown.firstOrNull() ?: return@forEach
+            // a title the source hides when opened (its page says more than its list row): the next one
+            var d = step(id, "details") { s.details(ref) }
+            for (other in shown.drop(1).take(6)) { if (d != null) break; ref = other; d = step(id, "details of the next") { s.details(other) } }
+            if (d == null) return@forEach
             println("[new] $id details: title ${d.ref.title.isNotBlank()} desc ${d.description.length} chars authors ${d.authors.size} artists ${d.artists.size} genres ${d.genres.size} groups ${d.tagGroups.size} pages ${d.pageCount} blocked ${Safety.blocked(d)}")
             (d.artists + d.authors).firstOrNull()?.let { a ->
                 val q = if (s.authorsAreGroups && a in d.authors && a !in d.artists) s.groupQuery(a) else s.artistQuery(a)

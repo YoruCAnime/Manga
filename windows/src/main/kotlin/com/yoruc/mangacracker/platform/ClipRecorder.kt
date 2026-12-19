@@ -286,15 +286,34 @@ object ClipRecorder {
             val job = currentCoroutineContext()[kotlinx.coroutines.Job]
             val rife = Rife.open()
             try {
-                val r = com.yoruc.mangacracker.gif.GifMaker(frames, opts).apply {
+                val gm = com.yoruc.mangacracker.gif.GifMaker(frames, opts).apply {
                     progress = onProgress
                     cancelled = { job?.isActive == false }
                     drawer = rife
-                }.make()
-                out.writeBytes(r.bytes)
+                    workDir = File(Desktop.ctx.cacheDir, "gif")
+                }
+                val r = gm.make()
+                val s = gm.sources
+                lastGifInfo = "made ${r.width}x${r.height}, ${r.frames} frames at ${"%.1f".format(r.fps)} fps, ${r.size / 1000} KB, try ${r.tries}, " +
+                    "${gm.drawnInfo}; in-betweens: RIFE ${s[0]}, RIFE mixed ${s[1]}, built-in ${s[2]}, real at a cut ${s[3]}, built-in failed ${s[4]}" +
+                    (gm.loopFound?.let { "; perfect loop: $it" } ?: if (opts.loop) "; perfect loop: too few frames" else "")
+                r.moveTo(out)
+                // every GIF's settings and how it came out (cache\gif\gifs.log, the last 400): what to look at when
+                // one looks wrong
+                runCatching {
+                    val log = File(Desktop.ctx.cacheDir, "gif/gifs.log")
+                    val line = "${java.time.LocalDateTime.now().withNano(0)} ${out.name}: ${opts.size.name}, speed ${opts.speed}, " +
+                        "fps ${if (opts.fps > 0) opts.fps else "auto"}${if (opts.pingPong) (if (opts.smoothTurn) ", ping-pong smooth" else ", ping-pong") else ""}${if (opts.loop) ", perfect loop" else ""}, " +
+                        "${frames.count} frames read at ${"%.2f".format(frames.fps)} fps -> $lastGifInfo"
+                    val old = if (log.isFile) log.readLines().takeLast(399) else emptyList()
+                    log.writeText((old + line).joinToString("\n", postfix = "\n"))
+                }
             } finally { rife?.close() }
             out
         }
+
+    /** What the last GIF came out as (for the editor's log). */
+    @Volatile var lastGifInfo = ""
 
     /** Below normal priority, so a clip never slows the video or the PC. */
     private val live = java.util.concurrent.ConcurrentHashMap.newKeySet<Process>()

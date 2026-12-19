@@ -22,8 +22,19 @@ object Avif {
         val onPath = System.getenv("PATH").orEmpty().split(File.pathSeparator).map { File(it, "ffmpeg.exe") }
         val known = listOf(System.getenv("LOCALAPPDATA") + "/Microsoft/WinGet/Links/ffmpeg.exe", "C:/ffmpeg/bin/ffmpeg.exe",
             System.getenv("ProgramFiles") + "/ffmpeg/bin/ffmpeg.exe").map { File(it) }
-        (listOf(File(Desktop.root, "ffmpeg.exe")) + onPath + known).firstOrNull { it.isFile }
+        // the first that really is ffmpeg: other programs ship an ffmpeg.exe of their own (Panda3D's Python package
+        // puts a launcher in Python's Scripts folder that takes none of ffmpeg's options)
+        (listOf(File(Desktop.root, "ffmpeg.exe")) + onPath + known).distinctBy { it.absolutePath.lowercase() }
+            .firstOrNull { it.isFile && isFfmpeg(it) }
     }
+
+    /** [f] answers -version as ffmpeg does. */
+    private fun isFfmpeg(f: File): Boolean = runCatching {
+        val p = ProcessBuilder(f.path, "-hide_banner", "-version").redirectErrorStream(true).start()
+        val first = p.inputStream.bufferedReader().use { it.readLine().orEmpty() }
+        if (!p.waitFor(10, TimeUnit.SECONDS)) p.destroyForcibly()
+        first.startsWith("ffmpeg version")
+    }.getOrDefault(false)
 
     fun isAvif(b: ByteArray) = b.size > 12 && String(b, 4, 8, Charsets.ISO_8859_1).let { it == "ftypavif" || it == "ftypavis" }
 

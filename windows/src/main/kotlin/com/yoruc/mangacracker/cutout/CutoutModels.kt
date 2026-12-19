@@ -14,11 +14,13 @@ import java.security.MessageDigest
  * pinned to one version and checked by SHA-256.
  *  - anime-seg isnetis by SkyTNT (Apache-2.0): https://huggingface.co/skytnt/anime-seg
  *  - MobileSAM (Apache-2.0), ONNX export by Acly: https://huggingface.co/Acly/MobileSAM
+ *  - comic text and bubble detector by ogkalu (Apache-2.0): https://huggingface.co/ogkalu/comic-text-and-bubble-detector
  */
 object CutoutModels {
     const val SEG = "isnetis.onnx"
     const val SAM_ENC = "mobile_sam_image_encoder.onnx"
     const val SAM_DEC = "sam_mask_decoder_multi.onnx"
+    const val TEXT = "comic_text_bubbles_v4s_int8.onnx"
 
     class ModelFile(val name: String, val url: String, val size: Long, val sha256: String)
 
@@ -29,12 +31,17 @@ object CutoutModels {
             28_157_093, "580f5fb648ea1062c0aabc26217aed56921985f03f0cbbd852bba81d760cc749"),
         ModelFile(SAM_DEC, "https://huggingface.co/Acly/MobileSAM/resolve/0d3b403339b4674a82493d5e97964dd78089ddc8/sam_mask_decoder_multi.onnx",
             16_496_559, "8976b90a87ba50a6a72217a5ff994f7d25ce16f2229fcc1ed259e1294c622ffe"),
+        ModelFile(TEXT, "https://huggingface.co/ogkalu/comic-text-and-bubble-detector/resolve/16e8a622f91fabc6b5b65c96d32d1183f8843546/detector-v4-s_int8.onnx",
+            11_120_765, "5fe9e4f576e49d4e7e8b0e029d6d3cdc252abd4694113e1cae120e62c931ea79"),
     )
     val totalBytes get() = files.sumOf { it.size }
 
     /** tests point this at a folder that already holds the models */
     var dirOverride: File? = null
     fun dir(ctx: Context) = dirOverride ?: File(ctx.filesDir, "cutout")
+
+    /** bytes still to download */
+    fun missingBytes(ctx: Context) = files.filter { File(dir(ctx), it.name).length() != it.size }.sumOf { it.size }
 
     fun ready(ctx: Context) = files.all { File(dir(ctx), it.name).length() == it.size }
 

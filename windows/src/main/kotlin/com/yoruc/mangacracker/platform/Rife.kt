@@ -44,7 +44,9 @@ class Rife private constructor(private val exe: File, private val model: File) :
             progress(0.2f * minOf(keys.size, start + 8) / keys.size)
         }
         val n = keys.size * steps
-        val p = ProcessBuilder(exe.path, "-i", inp.path, "-o", out.path, "-n", "$n", "-m", model.path, "-f", "%08d.png", "-j", "1:2:4")
+        // MC_RIFE_CPU=1: on the processor (tests: no load on the graphics card)
+        val cpu = if (System.getenv("MC_RIFE_CPU") == "1") listOf("-g", "-1") else emptyList()
+        val p = ProcessBuilder(listOf(exe.path, "-i", inp.path, "-o", out.path, "-n", "$n", "-m", model.path, "-f", "%08d.png", "-j", "1:2:4") + cpu)
             .directory(exe.parentFile).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
         ClipRecorder.lower(p)
         try {
@@ -61,9 +63,14 @@ class Rife private constructor(private val exe: File, private val model: File) :
         recent.getOrPut(pair * steps + step) {
             // Skia decodes PNGs several times faster than ImageIO
             val img = Image.makeFromEncoded(File(out, name(pair * steps + step)).readBytes())
-            val b = try { Bitmap.makeFromImage(img).use { it.readPixels(ImageInfo(w, h, ColorType.BGRA_8888, ColorAlphaType.OPAQUE)) } }
+            // the whole (padded) picture, then its top-left w x h
+            val iw = img.width
+            val b = try { Bitmap.makeFromImage(img).use { it.readPixels(ImageInfo(iw, img.height, ColorType.BGRA_8888, ColorAlphaType.OPAQUE)) } }
                 finally { img.close() } ?: error("RIFE frame ${pair * steps + step} unreadable")
-            IntArray(w * h) { k -> ((b[4 * k + 2].toInt() and 0xFF) shl 16) or ((b[4 * k + 1].toInt() and 0xFF) shl 8) or (b[4 * k].toInt() and 0xFF) }
+            IntArray(w * h) { k ->
+                val o = 4 * ((k / w) * iw + k % w)
+                ((b[o + 2].toInt() and 0xFF) shl 16) or ((b[o + 1].toInt() and 0xFF) shl 8) or (b[o].toInt() and 0xFF)
+            }
         }.also { while (recent.size > 6) recent.remove(recent.keys.first()) }
     }
 
@@ -72,9 +79,18 @@ class Rife private constructor(private val exe: File, private val model: File) :
 
     private fun name(i: Int) = "%08d.png".format(i + 1)
 
-    /** An uncompressed PNG (deflate level 0: quick to write, quick for RIFE to read). */
+    /**
+     * An uncompressed PNG (deflate level 0: quick to write, quick for RIFE to read), padded to a multiple of [PAD] with
+     * its edge pixels repeated: at other sizes (854 x 480) RIFE's in-betweens come out shifted against the real
+     * frames. [get] crops them back.
+     */
     private fun writePng(px: IntArray, w: Int, h: Int, f: File) {
-        val img = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB).apply { setRGB(0, 0, w, h, px, 0, w) }
+        val pw = padded(w); val ph = padded(h)
+        val img = BufferedImage(pw, ph, BufferedImage.TYPE_INT_RGB).apply {
+            setRGB(0, 0, w, h, px, 0, w)
+            if (pw > w) for (y in 0 until h) { val c = px[y * w + w - 1]; for (x in w until pw) setRGB(x, y, c) }
+            if (ph > h) { val row = IntArray(pw); getRGB(0, h - 1, pw, 1, row, 0, pw); for (y in h until ph) setRGB(0, y, pw, 1, row, 0, pw) }
+        }
         val writer = ImageIO.getImageWritersByFormatName("png").next()
         val param = writer.defaultWriteParam.apply { compressionMode = ImageWriteParam.MODE_EXPLICIT; compressionQuality = 1f }
         ImageIO.createImageOutputStream(f).use { os -> writer.output = os; writer.write(null, IIOImage(img, null, null), param) }
@@ -82,6 +98,9 @@ class Rife private constructor(private val exe: File, private val model: File) :
     }
 
     companion object {
+        private const val PAD = 64
+        private fun padded(n: Int) = (n + PAD - 1) / PAD * PAD
+
         /** The folder with rife-ncnn-vulkan.exe and rife-v4.6\ (in the app, or ScreenToGif's AnimeGif copy). */
         private val home: File? by lazy {
             if (System.getenv("MC_NO_RIFE") == "1") return@lazy null
