@@ -34,7 +34,7 @@ below.
   clears the list after a Clear / Keep row at the top). **Manga**: your favourites (tap ♥ on a title). Search by title / author / genre, sort, filter by source,
   "N new" badges, a reading bar on each cover. Long-press a cover to jump straight back into it.
 - **Browse**: every source, Popular / Latest, search, and a filter sheet: sort, type, status, author / artist, and
-  genres / tags (tap once to include ✓, twice to exclude ✕, as many as you like). "Search every source" at the top.
+  genres / tags (an **Include / Exclude** switch says what a tap does: tags that must be there ✓, tags to leave out ✕, as many as you like; the suggestions under the search box have an **Exclude** button too). "Search every source" at the top.
   Typing in the search box suggests tags (e.g. "smi" → smile, smirk), most used first, with their kind (artist,
   character, series); tap one to add it as a filter, or just keep typing.
 - **Title page**: blurred cover banner, authors and artists (tap one to see their other works), genre pills (tap
