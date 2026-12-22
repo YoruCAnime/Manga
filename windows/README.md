@@ -16,7 +16,7 @@ version is just unzipped over the old folder.
 
 ## Using it
 
-Start it from MangaCracker.exe (or your shortcut). The title bar shows the version (MangaCracker 1.5.3).
+Start it from MangaCracker.exe (or your shortcut). The title bar shows the version (MangaCracker 1.5.4).
 
 - **Left rail**: Home, Library, Browse, Videos, Music, Updates, More (the phone's bottom bar).
 - **Going back**: Esc, Alt+←, the mouse's back button, or the ← arrows. **F11** = full screen.
@@ -39,9 +39,14 @@ Start it from MangaCracker.exe (or your shortcut). The title bar shows the versi
 - **New in 1.5.0**: reading sources Omega Scans, Manga District, 8muses, Multporn (a new *Comics 18+* shelf in Browse)
   and wnacg (Chinese-language galleries); video sources Hentai AHO, Hentai Play and Gogoanime. Oppai Stream works again
   after the site was rebuilt. A site that turns a whole country away says so ("turn your VPN on") instead of an error code.
+- **New in 1.5.4**: hentai music videos. Videos has a new **Music videos** group with **HMV Mania** (every video of
+  the site, its Top 50, genres, makers; MP4 up to 1080p) and **Iwara** (Latest / Popular show the videos tagged HMV; a
+  search or another tag covers the whole site: MMD, 3D, fap hero). Both play in the app's own player, so Record, GIF
+  and Snapshot work on them like on every other site. Iwara hands out its 360p file; you can sign in with your own
+  Iwara account in Settings › Logins & keys (the password goes to Iwara once and is not kept).
 - **New in 1.5.1**: reading sources Hentai Webtoon (a small site), HentaiHere and Doujins.com (its free galleries).
 - **Browse** is sorted into shelves: Manga, Manhwa 18+, Doujinshi 18+ and Pictures 18+ (the pills at the top show
-  one shelf). **Videos** has Anime / Hentai / 3D & animations / Live action above its list of sites. Some Live action
+  one shelf). **Videos** has Anime / Hentai / Music videos / 3D & animations / Live action above its list of sites. Some Live action
   sites ask for an age check in some countries (they then say to turn your VPN on) or a browser check (the app's check
   window); titles and tags that put a minor in a video (school girl, JK and the like) are never shown there.
 - **Episodes / chapters in one click**: every video card has an **Episodes** button on its picture, and the whole

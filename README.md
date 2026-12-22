@@ -83,7 +83,7 @@ below.
   fine edges, ↶ undoes, 👁 previews only what Save keeps. Manhwa strips are cut at their panel gaps,
   so a 20 000 px strip is never handled whole. Works best on clean art; very busy black-and-white pages full of tone
   may need a few taps.
-- **Videos** (own tab): anime from Anikoto and AnimeHeaven, then Hentaigasm, Oppai.stream, MuchoHentai, HentaiMama, NSFW R34, Porcore, SFM Compile and Rule34Video. Latest / Popular, search with genre autocomplete,
+- **Videos** (own tab): anime from Anikoto and AnimeHeaven, then Hentaigasm, Oppai.stream, MuchoHentai, HentaiMama, NSFW R34, Porcore, SFM Compile and Rule34Video, and hentai music videos from HMV Mania and Iwara. Latest / Popular, search with genre autocomplete,
   a genre sheet (include / exclude), Continue watching (resumes where you stopped), and **Recommended for you** under it:
   picked from the genres of what you favourite, finish and watch for a while, on every site you use (plus similar
   sites you haven't tried), leaving out what you've seen; one card per show. Tap a **series name ›** (on a
@@ -104,7 +104,7 @@ below.
 - **Tabs keep the list you came from**: hold a title in a source's list or in Videos › *Open in new tab*: it joins your
   tabs without leaving the list, and the list itself becomes a tab (its titles lined up after it), so you come back to
   it exactly as you left it. **Browse** is sorted into Manga, Manhwa 18+, Doujinshi 18+, Comics 18+ and Pictures 18+; **Videos**
-  into Anime / Hentai / 3D & animations. Every video card has an **Episodes** button on its picture (the name under it
+  into Anime / Hentai / Music videos / 3D & animations. Every video card has an **Episodes** button on its picture (the name under it
   opens the show too; the picture plays). **Library › Saved** keeps the authors, artists and circles you star (☆ next
   to the name on a title's page) and searches you save ("☆ Save" in a source's or the Videos search: a studio, a tag).
   The reader always shows **‹ Prev · page and % of the chapter · Next ›** at the bottom, and both buttons again at the
@@ -222,6 +222,8 @@ below.
 | HentaiMama (videos) | its pages; MP4 1080p (subtitles in the picture), series pages with every episode |
 | NSFW R34 (videos) | 3D / 2D rule 34; HLS up to 1080p; tags include / exclude; more from the same animator |
 | Porcore (videos) | 3D / cartoon; HLS up to 1080p; related videos |
+| HMV Mania (videos) | hentai music videos (MP4 up to 1080p, some AV1); Top 50, genres, makers; more from the same maker |
+| Iwara (videos) | Latest / Popular = videos tagged HMV; search and tags cover the whole site (MMD, 3D); MP4 360p; optional sign-in with your own account (Settings › Logins & keys) |
 | SFM Compile (videos) | SFM clips (MP4); games / characters / tags; more of the same character |
 | Rule34Video (videos) | 3D / animated MP4 up to 1080p. In the UK the site asks for an age check: the app then says so and works with a VPN on |
 

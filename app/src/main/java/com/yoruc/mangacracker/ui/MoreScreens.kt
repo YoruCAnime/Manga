@@ -370,6 +370,7 @@ fun SettingsScreen(nav: Nav) {
                     KeyField("Login", s.danbooruUser) { v -> Repo.updateSettings { it.copy(danbooruUser = v.trim()) } }
                     KeyField("API key", s.danbooruKey) { v -> Repo.updateSettings { it.copy(danbooruKey = v.trim()) } }
                 }
+                IwaraLoginCard(s.iwaraUser, s.iwaraToken.isNotBlank())
             }
         }
 
@@ -430,6 +431,42 @@ private fun LoginCard(title: String, sub: String, content: @Composable () -> Uni
         Text(title, color = Mc.Text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
         Text(sub, color = Mc.Text3, fontSize = 12.5.sp)
         content()
+    }
+}
+
+@Composable
+private fun IwaraLoginCard(user: String, signedIn: Boolean) {
+    val scope = rememberCoroutineScope()
+    var email by remember { mutableStateOf("") }
+    var pass by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
+    val colors = TextFieldDefaults.colors(focusedContainerColor = Mc.Card2, unfocusedContainerColor = Mc.Card2, focusedIndicatorColor = Mc.Card, unfocusedIndicatorColor = Mc.Card)
+    LoginCard(
+        "Iwara (optional)",
+        if (signedIn) "Signed in as $user" else "Sign in with your own Iwara account. Your password goes to Iwara once and is not kept.",
+    ) {
+        if (signedIn) {
+            Button(onClick = { com.yoruc.mangacracker.video.IwaraLogin.signOut(); note = "Signed out" },
+                colors = ButtonDefaults.buttonColors(containerColor = Mc.Card2, contentColor = Mc.Text)) { Text("Sign out") }
+        } else {
+            TextField(email, { email = it }, singleLine = true, label = { Text("E-mail") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), colors = colors)
+            TextField(pass, { pass = it }, singleLine = true, label = { Text("Password") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), colors = colors,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+            Button(
+                enabled = !busy,
+                onClick = {
+                    busy = true; note = "Signing in…"
+                    scope.launch {
+                        val r = com.yoruc.mangacracker.video.IwaraLogin.signIn(email, pass)
+                        busy = false; pass = ""
+                        note = r.ifEmpty { "Signed in" }
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Mc.Blue, contentColor = Mc.Bg),
+            ) { Text("Sign in") }
+        }
+        if (note.isNotEmpty()) Text(note, color = Mc.Text2, fontSize = 12.5.sp)
     }
 }
 

@@ -78,6 +78,7 @@ object Backup {
     private fun withDeviceOnly(s: Settings, device: Settings) = s.copy(
         gelbooruUser = device.gelbooruUser, gelbooruKey = device.gelbooruKey,
         danbooruUser = device.danbooruUser, danbooruKey = device.danbooruKey,
+        iwaraUser = device.iwaraUser, iwaraToken = device.iwaraToken,
         useExHentai = device.useExHentai,
         appRelease = device.appRelease, lastAppCheck = device.lastAppCheck,
         dismissedAppVersion = device.dismissedAppVersion, notifiedAppVersion = device.notifiedAppVersion,
