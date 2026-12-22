@@ -84,6 +84,7 @@ import com.yoruc.mangacracker.cutout.CutoutModels
 import com.yoruc.mangacracker.cutout.Mask
 import com.yoruc.mangacracker.cutout.Nets
 import com.yoruc.mangacracker.cutout.OrtNets
+import com.yoruc.mangacracker.cutout.PageJoin
 import com.yoruc.mangacracker.cutout.Refine
 import com.yoruc.mangacracker.ui.theme.Mc
 import kotlinx.coroutines.Dispatchers
@@ -93,8 +94,13 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** What the reader hands over: the page picture and where it was long-pressed (0..1 of the page). */
-class CutoutRequest(val url: String, val fx: Float, val fy: Float, val folder: String, val name: String)
+/**
+ * What the reader hands over: the page picture and where it was long-pressed (0..1 of the page). [around] gives the
+ * picture of the page that many pages after (before: negative) it in the strip, or null: a character who runs over
+ * the end of the page is cut out whole ([PageJoin]).
+ */
+class CutoutRequest(val url: String, val fx: Float, val fy: Float, val folder: String, val name: String,
+                    val around: (suspend (Int) -> String?)? = null)
 
 /** One fix in the cutout window, in panel pixels: a tap for the models, or a brush stroke painted on top. */
 private sealed class Edit {
@@ -174,7 +180,14 @@ fun CutoutScreen(req: CutoutRequest, onClose: () -> Unit) {
         if (!ready) return@LaunchedEffect
         runCatching {
             phase = "Loading the page…"
-            val (px, pw, ph, tapX, tapY) = withContext(Dispatchers.IO) { loadAround(Http.bytes(req.url), req.fx, req.fy) }
+            val (px, pw, ph, tapX, tapY) = withContext(Dispatchers.IO) {
+                val l = loadAround(Http.bytes(req.url), req.fx, req.fy)
+                // the drawing runs over the page's end: the rows of the page before / after come back on
+                val j = PageJoin.join(PageJoin.Slice(l.px, l.w, l.h, l.top && l.bottom), l.x, l.y, l.top, l.bottom, 3 * l.w, 9 * l.w) { dir, away, rows ->
+                    req.around?.invoke(dir * away)?.let { u -> pieceOf(Http.bytes(u), dir < 0, rows) }
+                }
+                Loaded(j.px, j.w, j.h, j.x, j.y)
+            }
             phase = "Finding the character…"
             val n = withContext(Dispatchers.Default) { cutoutNets(ctx) }
             nets = n
@@ -461,7 +474,8 @@ private fun overlay(j: Cutter.Job, a: FloatArray, alone: Boolean, scan: Refine.C
     return Pixels.image(out, j.w, j.h)
 }
 
-private data class Loaded(val px: IntArray, val w: Int, val h: Int, val x: Int, val y: Int)
+/** [top] / [bottom]: the rows reach that end of the page. */
+private data class Loaded(val px: IntArray, val w: Int, val h: Int, val x: Int, val y: Int, val top: Boolean = false, val bottom: Boolean = false)
 
 /**
  * Decodes the page around the long-press: the whole page, or for a tall strip a band of 3 screen-widths either side,
@@ -475,5 +489,13 @@ private fun loadAround(bytes: ByteArray, fx: Float, fy: Float): Loaded {
     val y0 = if (h > 2 * band) (ty - band).coerceIn(0, h - 2 * band) else 0
     val y1 = if (h > 2 * band) y0 + 2 * band else h
     val (px, sw, sh) = Pixels.decode(bytes, y0, y1)
-    return Loaded(px, sw, sh, tx, ty - y0)
+    return Loaded(px, sw, sh, tx, ty - y0, y0 == 0, y1 == h)
+}
+/** The first / last [rows] rows of a neighbour page ([end] = its last ones), for [PageJoin]. */
+private fun pieceOf(bytes: ByteArray, end: Boolean, rows: Int): PageJoin.Slice {
+    val (_, h) = Pixels.size(bytes)
+    if (h <= 0) throw IllegalStateException("This picture can't be read")
+    val r = rows.coerceIn(1, h)
+    val (px, w, sh) = Pixels.decode(bytes, if (end) h - r else 0, if (end) h else r)
+    return PageJoin.Slice(px, w, sh, r == h)
 }

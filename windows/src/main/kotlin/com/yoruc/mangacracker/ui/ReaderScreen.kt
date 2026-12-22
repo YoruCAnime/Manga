@@ -812,7 +812,12 @@ fun ReaderScreen(nav: Nav, key: String, chapterId: String, openGrid: Boolean = f
                     val tap = pageTap
                     scope.launch {
                         runCatching { vm.urlOf(p.page) }
-                            .onSuccess { cutout = CutoutRequest(it, tap.x, tap.y, ref.title, "${p.chapter.name} - %03d cutout".format(p.page.index + 1)) }
+                            .onSuccess { cutout = CutoutRequest(it, tap.x, tap.y, ref.title, "${p.chapter.name} - %03d cutout".format(p.page.index + 1),
+                                // the strip's pages before / after, for a character who runs over the page's end (not side by side)
+                                around = if (twoPageNow) null else { off ->
+                                    (vm.items.getOrNull(vm.items.indexOf(p) + off) as? ReaderItem.PageItem)
+                                        ?.takeIf { n -> n.chapter.id == p.chapter.id }?.let { n -> vm.urlOf(n.page) }
+                                }) }
                             .onFailure { Toast.makeText(ctx, "Couldn't load the page", Toast.LENGTH_SHORT).show() }
                     }
                 }
