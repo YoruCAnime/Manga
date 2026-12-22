@@ -141,6 +141,9 @@ data class Settings(
     val gelbooruKey: String = "",
     val danbooruUser: String = "",
     val danbooruKey: String = "",
+    /** Iwara sign-in: the account's e-mail (shown) and the token the site gave (the password is never kept). */
+    val iwaraUser: String = "",
+    val iwaraToken: String = "",
     val useExHentai: Boolean = false,
     val lastLibraryCheck: Long = 0L,
     /** App updates from GitHub releases */
