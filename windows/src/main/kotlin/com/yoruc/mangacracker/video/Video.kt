@@ -82,7 +82,17 @@ interface VideoSource {
     /** HTTP client for the player and the clip recorder (no cache; keeps the site's cookies). */
     val playerClient: OkHttpClient get() = Http.imageClient
     fun webUrl(ref: VideoRef): String = ref.url.ifEmpty { baseUrl }
+    /** One-off videos whose "series" is only the maker / uploader: cards show the video's own title first. */
+    val titleFirst: Boolean get() = false
 }
+
+/** The name a card shows: the show's name, or the video's own title on sites of one-off videos. */
+val VideoRef.cardName: String
+    get() = if (VideoSources.byId(source)?.titleFirst == true) title.ifEmpty { series } else series.ifEmpty { title }
+
+/** The maker / uploader to show under the title on such sites, else "". */
+val VideoRef.cardMaker: String
+    get() = if (VideoSources.byId(source)?.titleFirst == true && title.isNotEmpty()) series else ""
 
 object VideoSources {
     val all: List<VideoSource> = listOf(AnikotoSource, AnimeHeavenSource, AnitakuSource, HentaigasmSource, OppaiStreamSource, MuchoHentaiSource, HentaiMamaSource, HstreamSource, HentaiHavenSource, NsfwR34Source, HmvManiaSource, IwaraSource, PorcoreSource, SfmCompileSource, Rule34VideoSource, SpankBangSource, MissAvSource, SupJavSource, JavGuruSource, XvSource, XnSource, HahoSource, HentaiPlaySource, GogoanimeSource)

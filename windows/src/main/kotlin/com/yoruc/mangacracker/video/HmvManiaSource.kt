@@ -20,6 +20,7 @@ object HmvManiaSource : VideoSource {
     override val baseUrl = "https://hmvmania.com"
     override val blurb = "hmvmania.com · hentai music videos · MP4 720p"
     override val color = 0xFFE90101L
+    override val titleFirst get() = true
 
     private val pace = Pace(1000)
     private val pages = ConcurrentHashMap<String, Document>()

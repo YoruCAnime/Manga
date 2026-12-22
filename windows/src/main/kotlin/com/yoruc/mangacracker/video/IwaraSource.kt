@@ -91,6 +91,7 @@ object IwaraSource : VideoSource {
     override val baseUrl = "https://www.iwara.tv"
     override val blurb = "iwara.tv · HMVs, MMD & 3D · MP4 (sign-in: Settings › Logins)"
     override val color = 0xFF1ABC9CL
+    override val titleFirst get() = true
 
     private const val API = "https://api.iwara.tv"
     private const val LIMIT = 32
