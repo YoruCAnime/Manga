@@ -5,8 +5,8 @@ import kotlin.math.roundToInt
 
 /**
  * Perfect loop: the GIF runs from one frame to a later frame that shows the same picture, so it wraps round without a
- * jump. Every pair of frames in the part kept is compared (not only the ends), and the motion after both frames has
- * to go the same way. The frame that matches the first one is left out (it would show the same picture twice: a
+ * jump. Every pair of frames in the part kept is compared (not only the ends), the motion round both frames has to go
+ * the same way, and of the pairs that match the closest together wins (one round: the smallest GIF). The frame that matches the first one is left out (it would show the same picture twice: a
  * stall) and becomes the target the last in-betweens run to. Nothing is ever blended: when no frame comes back, the
  * two closest frames are used as they are.
  */
@@ -82,30 +82,32 @@ object Loop {
             pairs += Cand(s, e, rough(th[s], th[e]))
         }
         if (pairs.isEmpty()) return null
-        // the same picture AND the same motion: the frames after both (or before both) have to match as well, or a
-        // back-and-forth move would be cut where it passes the same spot going the other way
+        // the same picture AND the same motion: the frames after both and before both have to match as well, or a
+        // back-and-forth move would be cut where it passes the same spot going the other way, and a held drawing
+        // (anime holds one for 2-3 frames) would be cut in the middle of its hold
         fun score(p: Cand): Float {
             val a = d(p.s, p.e)
-            val b = when {
-                p.e + 1 < n && !src.gapBefore(p.e + 1) && !src.gapBefore(p.s + 1) -> d(p.s + 1, p.e + 1)
-                p.s > 0 && !src.gapBefore(p.s) && !src.gapBefore(p.e) -> d(p.s - 1, p.e - 1)
-                else -> a
-            }
-            return a + 0.5f * b
+            var worst = -1f
+            if (p.e + 1 < n && !src.gapBefore(p.e + 1) && !src.gapBefore(p.s + 1)) worst = maxOf(worst, d(p.s + 1, p.e + 1))
+            if (p.s > 0 && !src.gapBefore(p.s) && !src.gapBefore(p.e)) worst = maxOf(worst, d(p.s - 1, p.e - 1))
+            return a + 0.5f * (if (worst >= 0f) worst else a)
+        }
+        // something has to move inside the loop: two frames of a pause match too, but that would be a still picture
+        fun moves(p: Cand): Boolean {
+            val need = maxOf(6f, 3f * step)
+            var k = p.s + 1
+            while (k < p.e) { if (d(p.s, k) >= need) return true; k++ }
+            return false
         }
         fun pick(list: List<Cand>): Found {
             val scored = list.sortedBy { it.r }.take(1500).map { it to score(it) }
             val best = scored.minOf { it.second }
-            // of the pairs that match about as well, the longest loop (most of what was trimmed stays), earliest first
-            val tol = maxOf(1f, 0.5f * step)
-            val p = scored.filter { it.second <= best + tol }
-                .sortedWith(compareBy({ -(it.first.e - it.first.s) }, { it.second }, { it.first.s })).first().first
-            // anime holds a drawing for 2-3 frames: end at the first frame of that hold, or the drawing the loop
-            // starts with would stay on screen twice as long at the seam
-            var e = p.e
-            var back = 0
-            while (back < 3 && e - 1 - p.s >= minLen && !src.gapBefore(e) && d(e - 1, e) <= 0.3f && d(p.s, e - 1) <= d(p.s, p.e) + 0.3f) { e--; back++ }
-            return Found(p.s, e, true, d(p.s, e))
+            // of the pairs that match about as well, the SHORTEST loop: one round of the motion, the smallest file
+            val tol = maxOf(0.5f, 0.25f * step)
+            val near = scored.filter { it.second <= best + tol }
+                .sortedWith(compareBy({ it.first.e - it.first.s }, { it.second }, { it.first.s })).map { it.first }
+            val p = near.firstOrNull { moves(it) } ?: near.first()
+            return Found(p.s, p.e, true, d(p.s, p.e))
         }
         val b = pick(pairs)
         // as close as the clip's own steps from frame to frame (a little noise always allowed)

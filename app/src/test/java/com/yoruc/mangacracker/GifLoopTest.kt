@@ -72,7 +72,7 @@ class GifLoopTest {
         println("[loop] middle: $lp")
         assertTrue("matched", lp.matched)
         assertTrue("starts after the lead-in", lp.start >= 20)
-        assertEquals("two whole rounds", 48, lp.end - lp.start)
+        assertEquals("one round: the closest match", 24, lp.end - lp.start)
         assertTrue("same picture at both ends", f.frame(lp.start).contentEquals(f.frame(lp.end)))
     }
 
@@ -87,7 +87,7 @@ class GifLoopTest {
         val lp = Loop.find(f)!!
         println("[loop] back and forth: $lp")
         assertTrue(lp.matched)
-        assertEquals("whole rounds", 0, (lp.end - lp.start) % period)
+        assertEquals("one round", period, lp.end - lp.start)
     }
 
     @Test fun gifLengths() {
