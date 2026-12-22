@@ -3,6 +3,7 @@ package com.yoruc.mangacracker.ui
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -90,6 +91,8 @@ import com.yoruc.mangacracker.video.VideoRepo
 import com.yoruc.mangacracker.video.VideoSafety
 import com.yoruc.mangacracker.video.VideoSource
 import com.yoruc.mangacracker.video.VideoSources
+import com.yoruc.mangacracker.video.cardMaker
+import com.yoruc.mangacracker.video.cardName
 import com.yoruc.mangacracker.video.WatchState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -270,10 +273,14 @@ fun VideosScreen(nav: Nav) {
         // the kinds of site, then the sites of the kind picked
         var kind by remember { mutableStateOf(VideoSources.category(vm.source)) }
         LaunchedEffect(vm.source.id) { kind = VideoSources.category(vm.source) }
-        Row(Modifier.padding(start = 12.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // sideways scroll: five groups are wider than a phone (a squeezed label wrapped letter by letter and left a tall gap)
+        val kinds = androidx.compose.foundation.rememberScrollState()
+        // the picked group stays in view (the later ones sit past the right edge on a phone)
+        LaunchedEffect(kind) { val i = VideoSources.categories.indexOf(kind); kinds.animateScrollTo(if (i >= 3) kinds.maxValue else if (i <= 1) 0 else kinds.maxValue / 2) }
+        Row(Modifier.horizontalScroll(kinds).padding(start = 12.dp, end = 12.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             VideoSources.categories.forEach { c ->
                 val on = c == kind
-                Text(c, color = if (on) Mc.Text else Mc.Text3, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold,
+                Text(c, color = if (on) Mc.Text else Mc.Text3, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1, softWrap = false,
                     modifier = Modifier.clip(RoundedCornerShape(7.dp)).background(if (on) Mc.Card2 else Color.Transparent).clickable { kind = c }.padding(horizontal = 11.dp, vertical = 6.dp))
             }
         }
@@ -446,11 +453,11 @@ fun VideoCard(v: VideoRef, w: WatchState?, onSeries: (() -> Unit)? = null, headi
         // everything under the picture opens the series page (every episode and language); the › stays visible on long names
         Column(Modifier.fillMaxWidth().then(if (onSeries != null) Modifier.clip(RoundedCornerShape(6.dp)).combinedClickable(onClick = onSeries, onLongClick = hold) else Modifier).padding(bottom = 4.dp)) {
             Row(Modifier.padding(start = 2.dp, top = 6.dp, end = 2.dp), verticalAlignment = Alignment.Top) {
-                Text(heading ?: v.series.ifEmpty { v.title }, color = Mc.Text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
+                Text(heading ?: v.cardName, color = Mc.Text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 if (onSeries != null) Text(" ›", color = Mc.Blue, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
-            val sub = listOfNotNull(v.episode.ifEmpty { null }?.takeIf { heading == null }?.let { "Episode $it" }, v.views.ifEmpty { null }?.let { "$it views" }).joinToString(" · ")
+            val sub = listOfNotNull(v.cardMaker.ifEmpty { null }?.takeIf { heading == null }, v.episode.ifEmpty { null }?.takeIf { heading == null }?.let { "Episode $it" }, v.views.ifEmpty { null }?.let { "$it views" }).joinToString(" · ")
             if (sub.isNotEmpty()) Text(sub, color = Mc.Text3, fontSize = 12.sp, maxLines = 1, modifier = Modifier.padding(horizontal = 2.dp))
         }
     }
@@ -467,7 +474,7 @@ private fun RecCard(v: VideoRef, onSeries: () -> Unit, onClick: () -> Unit) {
             if (!v.show) AllPill("Episodes", Modifier.align(Alignment.BottomStart), onSeries)
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable(onClick = onSeries).padding(bottom = 4.dp)) {
-            Text(v.series.ifEmpty { v.title }, color = Mc.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            Text(v.cardName, color = Mc.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 2.dp, top = 6.dp))
             Text(listOfNotNull(VideoSources.byId(v.source)?.name, v.episode.ifEmpty { null }?.takeIf { !v.show }?.let { "Episode $it" }).joinToString(" · "),
                 color = Mc.Text3, fontSize = 12.sp, maxLines = 1, modifier = Modifier.padding(start = 2.dp))
@@ -491,7 +498,7 @@ private fun ContinueCard(w: WatchState, onSeries: () -> Unit, onClick: () -> Uni
             }
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable(onClick = onSeries).padding(bottom = 4.dp)) {
-            Text(w.ref.series.ifEmpty { w.ref.title }, color = Mc.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            Text(w.ref.cardName, color = Mc.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 2.dp, top = 6.dp))
             Text(listOfNotNull(w.ref.episode.ifEmpty { null }?.let { "Episode $it" }, VideoSources.byId(w.ref.source)?.name).joinToString(" · "),
                 color = Mc.Text3, fontSize = 12.sp, maxLines = 1, modifier = Modifier.padding(start = 2.dp))
