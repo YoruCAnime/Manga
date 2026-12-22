@@ -4,19 +4,21 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Perfect loop: the GIF ends where the motion comes back to its start, so it wraps round without a jump. Looked for
- * only near the two ends of the frames kept (the user trims the part to about one round; this finds the exact seam),
- * the frame that matches the first one is left out (it would show the same picture twice: a stall) and becomes the
- * target the last in-betweens run to. When nothing comes back, the end fades into the start instead.
+ * Perfect loop: the GIF runs from one frame to a later frame that shows the same picture, so it wraps round without a
+ * jump. Every pair of frames in the part kept is compared (not only the ends), and the motion after both frames has
+ * to go the same way. The frame that matches the first one is left out (it would show the same picture twice: a
+ * stall) and becomes the target the last in-betweens run to. Nothing is ever blended: when no frame comes back, the
+ * two closest frames are used as they are.
  */
 object Loop {
     /**
      * Frames [start] until [end] are shown; frame [end] looks like [start] (the wrap's target, not shown).
-     * [fade] > 0: no frame came back, so [fade] frames at the end blend into the ones before [start].
+     * [matched] = false: no frame came back, these are only the two closest ones.
      */
-    class Found(val start: Int, val end: Int, val fade: Int, val seamDiff: Float) {
-        override fun toString() = if (fade > 0) "no repeat found: the last $fade frames fade into the start"
-            else "frames ${start + 1}-$end, frame ${end + 1} matches frame ${start + 1} (difference ${"%.1f".format(seamDiff)})"
+    class Found(val start: Int, val end: Int, val matched: Boolean, val seamDiff: Float) {
+        override fun toString() = "frames ${start + 1}-$end, frame ${end + 1} " +
+            (if (matched) "matches" else "is the closest to (no frame comes back)") +
+            " frame ${start + 1} (difference ${"%.1f".format(seamDiff)})"
     }
 
     private const val TW = 48
@@ -25,14 +27,20 @@ object Loop {
     /** A small grey picture of a frame (boxes averaged): enough to tell whether two frames show the same moment. */
     fun thumb(px: IntArray, w: Int, h: Int): FloatArray {
         val out = FloatArray(TW * TH); val cnt = IntArray(TW * TH)
-        for (y in 0 until h) {
+        // big frames: every 2nd / 3rd pixel is plenty for a 48 x 27 picture
+        val sx = maxOf(1, w / (TW * 8)); val sy = maxOf(1, h / (TH * 8))
+        var y = 0
+        while (y < h) {
             val ty = y * TH / h
-            for (x in 0 until w) {
+            var x = 0
+            while (x < w) {
                 val c = px[y * w + x]
                 val g = ((c shr 16 and 0xFF) * 3 + (c shr 8 and 0xFF) * 6 + (c and 0xFF)) / 10f
                 val k = ty * TW + x * TW / w
                 out[k] += g; cnt[k]++
+                x += sx
             }
+            y += sy
         }
         for (k in out.indices) if (cnt[k] > 0) out[k] /= cnt[k]
         return out
@@ -47,43 +55,71 @@ object Loop {
         return s / top
     }
 
-    /** The seam for [src] (null: too few frames to loop). [fps] = the frames' own rate. */
+    /** A quick stand-in for [diff] (squares: big local changes weigh most), to pick the pairs worth a real look. */
+    private fun rough(a: FloatArray, b: FloatArray): Float {
+        var s = 0f
+        for (i in a.indices) { val d = a[i] - b[i]; s += d * d }
+        return s
+    }
+
+    /** The seam for [src] (null: too few frames to loop). */
     fun find(src: FrameSource): Found? {
         val n = src.count
         if (n < 6) return null
-        // the user trimmed the part to about one round: the seam lies near the ends (a fifth of the part, at most 1.5 s)
-        val win = minOf(maxOf(2, n / 5), maxOf(2, (src.fps * 1.5).roundToInt()))
-        val heads = (0..win).filter { it < n }
-        val tails = (n - 1 - win until n).filter { it > heads.last() + 2 }
-        val th = HashMap<Int, FloatArray>()
-        fun t(i: Int) = th.getOrPut(i) { thumb(src.frame(i), src.width, src.height) }
-        // how much the picture changes from frame to frame here: a seam this close is as good as the clip's own steps
-        val steps = (heads.zipWithNext() + tails.zipWithNext()).map { (a, b) -> diff(t(a), t(b)) }.filter { it > 0.3f }.sorted()
+        val th = Array(n) { thumb(src.frame(it), src.width, src.height) }
+        val memo = HashMap<Long, Float>()
+        fun d(a: Int, b: Int) = memo.getOrPut(a.toLong() * n + b) { diff(th[a], th[b]) }
+        // how much the picture changes from frame to frame: a seam this close is as good as the clip's own steps
+        val steps = (1 until n).filter { !src.gapBefore(it) }.map { d(it - 1, it) }.filter { it > 0.3f }.sorted()
         val step = if (steps.isEmpty()) 1f else steps[steps.size / 2]
-        var best: Found? = null
-        for (s in heads) for (e in tails) {
-            if (e - s < maxOf(4, n / 2)) continue
+        // the shortest loop worth having: half a second, a fifth of the part for long ones, never over half of it
+        val minLen = maxOf(4, minOf(n / 2, maxOf(n / 5, (src.fps * 0.5).roundToInt())))
+
+        class Cand(val s: Int, val e: Int, val r: Float)
+        val pairs = ArrayList<Cand>()
+        for (s in 0 until n - minLen) for (e in s + minLen until n) {
             if (src.gapBefore(e)) continue
-            val d = diff(t(s), t(e))
-            val b = best
-            // the closest match; an equally close one (anime holds a drawing for 2-3 frames) cuts at the earliest
-            // frame of the end's hold, so the held drawing doesn't show twice as long at the seam
-            if (b == null || d < b.seamDiff - 0.3f || (d <= b.seamDiff + 0.3f && (e < b.end || (e == b.end && s < b.start))))
-                best = Found(s, e, 0, d)
+            pairs += Cand(s, e, rough(th[s], th[e]))
         }
-        val b = best ?: return null
+        if (pairs.isEmpty()) return null
+        // the same picture AND the same motion: the frames after both (or before both) have to match as well, or a
+        // back-and-forth move would be cut where it passes the same spot going the other way
+        fun score(p: Cand): Float {
+            val a = d(p.s, p.e)
+            val b = when {
+                p.e + 1 < n && !src.gapBefore(p.e + 1) && !src.gapBefore(p.s + 1) -> d(p.s + 1, p.e + 1)
+                p.s > 0 && !src.gapBefore(p.s) && !src.gapBefore(p.e) -> d(p.s - 1, p.e - 1)
+                else -> a
+            }
+            return a + 0.5f * b
+        }
+        fun pick(list: List<Cand>): Found {
+            val scored = list.sortedBy { it.r }.take(1500).map { it to score(it) }
+            val best = scored.minOf { it.second }
+            // of the pairs that match about as well, the longest loop (most of what was trimmed stays), earliest first
+            val tol = maxOf(1f, 0.5f * step)
+            val p = scored.filter { it.second <= best + tol }
+                .sortedWith(compareBy({ -(it.first.e - it.first.s) }, { it.second }, { it.first.s })).first().first
+            // anime holds a drawing for 2-3 frames: end at the first frame of that hold, or the drawing the loop
+            // starts with would stay on screen twice as long at the seam
+            var e = p.e
+            var back = 0
+            while (back < 3 && e - 1 - p.s >= minLen && !src.gapBefore(e) && d(e - 1, e) <= 0.3f && d(p.s, e - 1) <= d(p.s, p.e) + 0.3f) { e--; back++ }
+            return Found(p.s, e, true, d(p.s, e))
+        }
+        val b = pick(pairs)
         // as close as the clip's own steps from frame to frame (a little noise always allowed)
         if (b.seamDiff <= maxOf(4f, 1.3f * step)) return b
-        // nothing comes back: the end fades into the start (a fifth of the part, at most half a second)
-        val fade = minOf(maxOf(2, n / 5), maxOf(2, (src.fps * 0.5).roundToInt()))
-        return if (n - fade < 4) null else Found(fade, n, fade, b.seamDiff)
+        // nothing comes back: the two closest frames at least half the part apart, cut hard (never blended)
+        val long = pairs.filter { it.e - it.s >= n / 2 }.ifEmpty { pairs }
+        val c = pick(long)
+        return Found(c.start, c.end, false, c.seamDiff)
     }
 }
 
 /**
  * [src] made to loop by [loop]: frames start..end-1, then the wrap target (the frame that matches the start) as the
- * last frame, which the GIF doesn't show but slow motion draws towards. With a fade, the last frames blend into the
- * ones before the start, and the target is the start itself.
+ * last frame, which the GIF doesn't show but slow motion draws towards.
  */
 class LoopFrames(private val src: FrameSource, val loop: Loop.Found) : FrameSource {
     override val count = loop.end - loop.start + 1
@@ -91,30 +127,10 @@ class LoopFrames(private val src: FrameSource, val loop: Loop.Found) : FrameSour
     override val height get() = src.height
     override val fps get() = src.fps
 
-    override fun frame(i: Int): IntArray {
-        if (loop.fade <= 0) return src.frame(loop.start + i)
-        val n = src.count; val l = loop.fade
-        val j = loop.start + i
-        if (j >= n) return src.frame(loop.start)                 // the wrap target
-        if (j < n - l) return src.frame(j)
-        // the last [l] frames: more and more of the frames before the start
-        val k = j - (n - l)
-        val f = (k + 1).toFloat() / (l + 1)
-        return mix(src.frame(j), src.frame(k), f)
-    }
+    override fun frame(i: Int): IntArray = src.frame(loop.start + i)
 
     override fun gapBefore(i: Int): Boolean {
         val j = loop.start + i
         return j in 1 until src.count && src.gapBefore(j)
-    }
-
-    private fun mix(a: IntArray, b: IntArray, f: Float): IntArray {
-        val wb = (f * 256).roundToInt().coerceIn(0, 256); val wa = 256 - wb
-        return IntArray(a.size) { i ->
-            val x = a[i]; val y = b[i]
-            ((((x shr 16 and 0xFF) * wa + (y shr 16 and 0xFF) * wb + 128) shr 8) shl 16) or
-                ((((x shr 8 and 0xFF) * wa + (y shr 8 and 0xFF) * wb + 128) shr 8) shl 8) or
-                (((x and 0xFF) * wa + (y and 0xFF) * wb + 128) shr 8)
-        }
     }
 }
