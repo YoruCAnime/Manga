@@ -16,7 +16,7 @@ version is just unzipped over the old folder.
 
 ## Using it
 
-Start it from MangaCracker.exe (or your shortcut). The title bar shows the version (MangaCracker 1.5.1).
+Start it from MangaCracker.exe (or your shortcut). The title bar shows the version (MangaCracker 1.5.3).
 
 - **Left rail**: Home, Library, Browse, Videos, Music, Updates, More (the phone's bottom bar).
 - **Going back**: Esc, Alt+←, the mouse's back button, or the ← arrows. **F11** = full screen.
@@ -24,6 +24,10 @@ Start it from MangaCracker.exe (or your shortcut). The title bar shows the versi
   Videos tab and it opens as a tab in the strip at the top, without leaving the list. The list itself becomes the
   first tab (compass icon, the source's name) with its titles lined up right after it: click it to come back to the
   list exactly as you left it (search, filters, how far you scrolled).
+- **Tags to leave out**: in a source's Filters (the sliders button beside the search box), the **Include / Exclude**
+  switch over the tags says what a click does: Include = the tag must be there, Exclude = titles with it are left out.
+  Your picks show in two rows (Include, Exclude); click one to take it off. The suggestions under the search box have
+  an **✕ Exclude** button as well. Works on the sources that can leave tags out (hitomi.la, E-Hentai and most others).
 - **Home**: the ⟳ button at the top right checks for new chapters and reloads the recommendations and rows. The
   "Popular on …" rows load as you scroll down to them, so opening the app doesn't ask every site at once.
   **Recommended for you** has a row of genre chips: *For you* (the mix), then the genres you read most. Click one for
@@ -62,6 +66,8 @@ Start it from MangaCracker.exe (or your shortcut). The title bar shows the versi
   (Danbooru, Gelbooru) the full-size original instead of the reduced copy shown for reading.
   **Right-click** a page (or press and hold): a small menu opens right at the mouse - **Save image** (first), *Save a
   cutout of this character*, Copy image (to the clipboard).
+  A character who runs over the end of a page (manhwa strips are cut anywhere) is cut out whole: the page before or
+  after is put back on by itself.
   The cutout keeps the whole character (hair, face, legs) and leaves speech bubbles, captions and sound effects out;
   a bubble lying on top of the character stays whole. Edges are cut tight to the line art (no white rim). **Clean up**
   scans the cutout first and shows what it would change (red = white background left on, green = holes inside);

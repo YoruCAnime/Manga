@@ -201,13 +201,20 @@ fun BrowseScreen(nav: Nav, sourceId: String, startSearch: Boolean, tag: String =
         val got = withContext(Dispatchers.IO) { runCatching { src.suggestTags(word) }.getOrDefault(emptyList()) }
         suggestions = rankTags(word, Safety.cleanTags(got).filter { it.group != "typed" })
             .distinctBy { it.label.lowercase() }
-            .filter { s -> vm.query.include.none { it.id == s.id } }.take(8)
+            .filter { s -> vm.query.include.none { it.id == s.id } && vm.query.exclude.none { it.id == s.id } }.take(8)
     }
     fun pick(t: Tag) {
         val rest = text.dropLast(word.length).trimEnd()
         text = rest
         suggestions = emptyList()
         vm.search(vm.query.copy(text = rest, include = (vm.query.include + t).distinctBy { it.id }, exclude = vm.query.exclude.filter { it.id != t.id }))
+    }
+    /** The suggestion's "Exclude": search on without that tag. */
+    fun pickOut(t: Tag) {
+        val rest = text.dropLast(word.length).trimEnd()
+        text = rest
+        suggestions = emptyList()
+        vm.search(vm.query.copy(text = rest, exclude = (vm.query.exclude + t).distinctBy { it.id }, include = vm.query.include.filter { it.id != t.id }))
     }
 
     // Settings › "Hide titles I've finished"
@@ -248,7 +255,7 @@ fun BrowseScreen(nav: Nav, sourceId: String, startSearch: Boolean, tag: String =
             }
             IconButton(onClick = { nav.web(src.baseUrl) }) { Icon(Icons.Rounded.Public, "Open site", tint = Mc.Text2) }
         }
-        if (suggestions.isNotEmpty()) TagSuggestions(suggestions, ::pick)
+        if (suggestions.isNotEmpty()) TagSuggestions(suggestions, if (src.canExclude) ::pickOut else null, ::pick)
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item { FilterPill("Popular", vm.mode == 0) { vm.switchMode(0) } }
             item { FilterPill("Latest", vm.mode == 1) { vm.switchMode(1) } }
@@ -298,7 +305,7 @@ fun BrowseScreen(nav: Nav, sourceId: String, startSearch: Boolean, tag: String =
     }
 }
 
-/** Sort / type selects and tri-state tags (tap: include ✓ → exclude ✕ → off). */
+/** Sort / type selects and the tags: a switch says whether a tap includes ✓ or excludes ✕ a tag (again = off). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FilterSheet(src: Source, start: SearchQuery, allTags: List<Tag>, onApply: (SearchQuery) -> Unit) {
@@ -308,6 +315,8 @@ fun FilterSheet(src: Source, start: SearchQuery, allTags: List<Tag>, onApply: (S
     var find by remember { mutableStateOf("") }
     var suggestions by remember { mutableStateOf<List<Tag>>(emptyList()) }
     var artist by remember { mutableStateOf(start.artist) }
+    // what a tap on a tag does: include it, or (true) exclude it
+    var out by remember { mutableStateOf(false) }
 
     LaunchedEffect(find) {
         if (find.isBlank()) { suggestions = emptyList(); return@LaunchedEffect }
@@ -319,11 +328,10 @@ fun FilterSheet(src: Source, start: SearchQuery, allTags: List<Tag>, onApply: (S
     }
 
     fun cycle(t: Tag) {
-        when {
-            include.any { it.id == t.id } -> { include.removeAll { it.id == t.id }; if (src.canExclude) exclude.add(t) }
-            exclude.any { it.id == t.id } -> exclude.removeAll { it.id == t.id }
-            else -> include.add(t)
-        }
+        val mine = if (out) exclude else include
+        val other = if (out) include else exclude
+        if (mine.any { it.id == t.id }) mine.removeAll { it.id == t.id }
+        else { other.removeAll { it.id == t.id }; mine.add(t) }
     }
 
     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 640.dp).navigationBarsPadding(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp)) {
@@ -358,22 +366,41 @@ fun FilterSheet(src: Source, start: SearchQuery, allTags: List<Tag>, onApply: (S
         }
         item {
             Column(Modifier.padding(top = 14.dp)) {
-                Text(
-                    if (src.canExclude) "Genres & tags · tap once to include, twice to exclude" else "Genres & tags",
-                    color = Mc.Text2, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
-                )
+                Text("Genres & tags", color = Mc.Text2, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
+                if (src.canExclude) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("A tap on a tag:", color = Mc.Text3, fontSize = 13.sp)
+                        TagChip("Include", if (!out) 1 else 0) { out = false }
+                        TagChip("Exclude", if (out) -1 else 0) { out = true }
+                    }
+                    Text(
+                        if (out) "Tags you tap now are left out of the results." else "Tags you tap now must be in the results.",
+                        color = Mc.Text3, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
                 TextField(
                     find, { find = it }, singleLine = true, placeholder = { Text("Find a tag…") }, modifier = Modifier.fillMaxWidth(),
                     leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Mc.Text3) },
                     shape = RoundedCornerShape(8.dp),
                     colors = TextFieldDefaults.colors(focusedContainerColor = Mc.Card2, unfocusedContainerColor = Mc.Card2, focusedIndicatorColor = Mc.Card, unfocusedIndicatorColor = Mc.Card),
                 )
-                if (include.isNotEmpty() || exclude.isNotEmpty()) {
+                // what is picked, in two named rows (a tap takes the tag off again)
+                if (include.isNotEmpty()) {
                     Spacer(Modifier.height(10.dp))
+                    Text("Include (${include.size})", color = Mc.Text3, fontSize = 12.sp)
+                    Spacer(Modifier.height(4.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        include.forEach { t -> TagChip(t.label, 1) { cycle(t) } }
-                        exclude.forEach { t -> TagChip(t.label, -1) { cycle(t) } }
+                        include.toList().forEach { t -> TagChip(t.label, 1) { include.removeAll { it.id == t.id } } }
+                    }
+                }
+                if (exclude.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text("Exclude (${exclude.size})", color = Mc.Text3, fontSize = 12.sp)
+                    Spacer(Modifier.height(4.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        exclude.toList().forEach { t -> TagChip(t.label, -1) { exclude.removeAll { it.id == t.id } } }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -412,9 +439,9 @@ fun shortCount(n: Int): String = when {
     else -> ""
 }
 
-/** The autocomplete list under a search box: tag, its kind, how often it's used. */
+/** The autocomplete list under a search box: tag, its kind, how often it's used; [onExclude] adds an "Exclude" button. */
 @Composable
-fun TagSuggestions(tags: List<Tag>, onPick: (Tag) -> Unit) {
+fun TagSuggestions(tags: List<Tag>, onExclude: ((Tag) -> Unit)? = null, onPick: (Tag) -> Unit) {
     Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Mc.Card)) {
         tags.forEach { t ->
             Row(
@@ -431,6 +458,11 @@ fun TagSuggestions(tags: List<Tag>, onPick: (Tag) -> Unit) {
                         modifier = Modifier.padding(start = 8.dp).clip(RoundedCornerShape(5.dp)).background(c.copy(alpha = 0.14f)).padding(horizontal = 6.dp, vertical = 2.dp))
                 }
                 shortCount(t.count).takeIf { it.isNotEmpty() }?.let { Text(it, color = Mc.Text3, fontSize = 12.sp, modifier = Modifier.padding(start = 10.dp)) }
+                if (onExclude != null) Text(
+                    "✕ Exclude", color = Mc.Pink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 12.dp).clip(RoundedCornerShape(6.dp)).background(Mc.Pink.copy(alpha = 0.14f))
+                        .clickable { onExclude(t) }.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
             }
         }
     }
