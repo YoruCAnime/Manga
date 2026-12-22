@@ -3,6 +3,7 @@ package com.yoruc.mangacracker.ui
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -264,10 +265,14 @@ fun VideosScreen(nav: Nav) {
         // the kinds of site, then the sites of the kind picked
         var kind by remember { mutableStateOf(VideoSources.category(vm.source)) }
         LaunchedEffect(vm.source.id) { kind = VideoSources.category(vm.source) }
-        Row(Modifier.padding(start = 12.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // sideways scroll: five groups are wider than a phone (a squeezed label wrapped letter by letter and left a tall gap)
+        val kinds = androidx.compose.foundation.rememberScrollState()
+        // the picked group stays in view (the later ones sit past the right edge on a phone)
+        LaunchedEffect(kind) { val i = VideoSources.categories.indexOf(kind); kinds.animateScrollTo(if (i >= 3) kinds.maxValue else if (i <= 1) 0 else kinds.maxValue / 2) }
+        Row(Modifier.horizontalScroll(kinds).padding(start = 12.dp, end = 12.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             VideoSources.categories.forEach { c ->
                 val on = c == kind
-                Text(c, color = if (on) Mc.Text else Mc.Text3, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold,
+                Text(c, color = if (on) Mc.Text else Mc.Text3, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1, softWrap = false,
                     modifier = Modifier.clip(RoundedCornerShape(7.dp)).background(if (on) Mc.Card2 else Color.Transparent).clickable { kind = c }.padding(horizontal = 11.dp, vertical = 6.dp))
             }
         }
