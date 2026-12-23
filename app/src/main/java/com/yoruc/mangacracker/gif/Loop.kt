@@ -16,6 +16,8 @@ object Loop {
      * [matched] = false: no frame came back, these are only the two closest ones.
      */
     class Found(val start: Int, val end: Int, val matched: Boolean, val seamDiff: Float) {
+        /** Close enough for the smooth join to redraw (a small shift or a pose a little off); further apart tears. */
+        val joinable get() = matched || seamDiff <= 32f
         override fun toString() = "frames ${start + 1}-$end, frame ${end + 1} " +
             (if (matched) "matches" else "is the closest to (no frame comes back)") +
             " frame ${start + 1} (difference ${"%.1f".format(seamDiff)})"
@@ -122,14 +124,45 @@ object Loop {
 /**
  * [src] made to loop by [loop]: frames start..end-1, then the wrap target (the frame that matches the start) as the
  * last frame, which the GIF doesn't show but slow motion draws towards.
+ *
+ * [smooth] (Perfect loop + smooth): the end frame never matches the start exactly, so the wrap keeps a small jump.
+ * The clip goes on after the end frame, so the first frames of the loop are redrawn as in-betweens of "the clip going
+ * on past the end" and "the loop's own start", sliding from the one to the other: the motion is moved (not faded),
+ * and the jump is spread over a quarter second. With no frames after the end, the last frames are joined the same
+ * way to the frames before the start. Not done when no frame came back (the two closest frames are too far apart).
  */
-class LoopFrames(private val src: FrameSource, val loop: Loop.Found) : FrameSource {
+class LoopFrames(private val src: FrameSource, val loop: Loop.Found, smooth: Boolean = false) : FrameSource {
     override val count = loop.end - loop.start + 1
+    private val len = loop.end - loop.start
+    // only where the two frames are close: frames that merely are the closest of a bad lot can't be joined, the picture tears
+    private val most = if (!smooth || !loop.joinable) 0 else minOf(len / 3, (src.fps * 0.3).roundToInt().coerceIn(3, 9))
+    // frames after the end / before the start that can be used (none across a place where frames were deleted)
+    private val after = (0 until most).takeWhile { loop.end + it < src.count && !src.gapBefore(loop.end + it) }.size
+    private val before = (1..most).takeWhile { loop.start - it >= 0 && !src.gapBefore(loop.start - it + 1) }.size
+    private val forward = after >= before
+    /** How many frames are redrawn to join the end to the start (0: not asked for, or no frames to do it with). */
+    val joined = maxOf(after, before)
+    private val drawn = HashMap<Int, IntArray>()
+
+    /** The in-between of [a] and [b] at [t], the motion moved; the nearer real frame when they don't line up. */
+    private fun between(a: IntArray, b: IntArray, t: Float): IntArray {
+        val pa = Motion.plane(a, width, height); val pb = Motion.plane(b, width, height)
+        return Motion.inBetween(a, b, width, height, Motion.estimate(pa, pb), Motion.estimate(pb, pa), t) ?: if (t < 0.5f) a else b
+    }
     override val width get() = src.width
     override val height get() = src.height
     override val fps get() = src.fps
 
-    override fun frame(i: Int): IntArray = src.frame(loop.start + i)
+    @Synchronized override fun frame(i: Int): IntArray {
+        if (joined == 0 || i >= len) return src.frame(loop.start + i)
+        if (forward && i < joined) return drawn.getOrPut(i) {
+            between(src.frame(loop.end + i), src.frame(loop.start + i), (i + 1f) / (joined + 1))
+        }
+        if (!forward && i >= len - joined) return drawn.getOrPut(i) {
+            between(src.frame(loop.start + i), src.frame(loop.start - (len - i)), (i - (len - joined) + 1f) / (joined + 1))
+        }
+        return src.frame(loop.start + i)
+    }
 
     override fun gapBefore(i: Int): Boolean {
         val j = loop.start + i
