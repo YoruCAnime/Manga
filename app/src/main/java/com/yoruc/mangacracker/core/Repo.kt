@@ -146,6 +146,8 @@ data class Settings(
     val uiScale: Float = 1f,
     /** Settings > Display: the small grey text (dates, hints, counts) brighter. */
     val brightText: Boolean = false,
+    /** Settings > Display > Look: the colours of the app (ui/theme Mc.looks). */
+    val look: String = "sakura",
     /** Genres pinned on Home (lower case): first among the genre chips, and they lead the recommendations. */
     val favTags: List<String> = emptyList(),
     val lastAppCheck: Long = 0L,

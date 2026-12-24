@@ -112,7 +112,7 @@ below.
   **New in 1.15.0**: Omega Scans, Manga District, Hentai Webtoon, HentaiHere, Doujins.com, wnacg (Chinese-language
   galleries), 8muses and Multporn (Comics 18+); videos Hentai AHO, Hentai Play and Gogoanime. Oppai Stream works again.
   **Home**: genre chips over the recommendations (pin your own with ★, add any genre) and a Refresh button that brings
-  other titles each time. **Settings › Display**: interface size and brighter small text.
+  other titles each time. **Settings › Display**: interface size, brighter small text and the **Look** (the app's colours: Sakura Night, the default; Neon Akiba; Amethyst; AniList Navy, the look it had before).
 - **Music** (own tab): type an anime and pick it from the suggestions (AniList, as you type: covers, format, year).
   Its page plays **every opening and ending in full**: **This season** or **All seasons** (the whole show in one
   list, season after season, each song once), all of them or only Openings / Endings, in order or **Shuffle**. The
@@ -127,7 +127,13 @@ below.
   tabs and with the app in the background and with the screen off (play / pause / next in the notification and on the lock screen); a video pauses it. Its own volume in Settings › Music.
 - **GIF maker** (the GIF button in the player): tap GIF to start capturing (red dot + timer, up to 30 s), tap again
   to stop. A panel opens at the bottom of the player (no pop-up): drag the two handles to pick the part you want
-  (up to 30 s; the video behind shows the frame under the handle, small pictures show the start and the end), pick
+  (up to 30 s; the video behind shows the frame under the handle, small pictures show the start and the end). A
+  handle moves with your finger from where it is (it never jumps to the touch), dragging between the handles
+  slides the whole part, and with your finger pulled away from the bar (up or down) the same drag moves a fifth
+  as far, for the exact frame. **‹ −1** / **+1 ›** under each end step one frame; held down they keep stepping.
+  **Keep the last 2 s / 3 s / 5 s / All** sets the part in one tap, **▶ Play part** plays it round and round
+  behind the panel. **∞ Perfect loop** ends the GIF on the frame that matches its start, **∞ Loop + smooth**
+  also redraws the join so the end slides into the start. Then pick
   a speed (0.25× to 2×: slow motion makes real in-between frames from the motion, so it stays smooth and sharp, no
   blurry cross-fades or after-images; fast skips frames), **Ping-pong** (plays forward then back, looping), the
   **FPS** (**Auto**, **24**, **30** or **50**: 50 makes extra in-between frames for very smooth motion, even at normal
@@ -214,11 +220,16 @@ below.
 | Manhwa18.net | adult manhwa; genres include / exclude, status, sort, tags, artists |
 | Manhwa18.cc | adult manhwa; one genre at a time, sort, Raw / Completed lists |
 | Manga18.club | adult manga / manhwa; one genre at a time, sort |
+| HentaiEra | galleries; search, one tag / artist / parody at a time, language, sort; asks you once to confirm you are 18 or older |
+| MangaPill | manga; trending, new chapters, search with genres, type and status; chapters |
+| Weeb Central | manga; search with tags include / exclude, sort, status, type, authors; chapters with dates |
 | Anikoto (anime) | its pages + its player's API; HLS 1080p, Sub and Dub, subtitles in up to 9 languages |
 | AnimeHeaven (anime) | its pages; one MP4 per episode (720p, English subs in the picture), no dub |
 | Hentaigasm (videos) | its WordPress feed; one MP4 per episode (720p) |
 | Oppai.stream (videos) | its pages + search form; one WebM per episode (1440p, heavy on mobile data), English subtitles |
 | MuchoHentai (videos) | its pages; HLS up to 1080p (the stream key is unlocked the way the site's own player does), Raw / English / Spanish subtitles |
+| Hentai World (videos) | new releases, most viewed, search, 108 tags; one MP4 per episode |
+| Hentai Stream (videos) | about 1,500 series; newest episodes, most viewed, search, genres (a genre lists its series); one MP4 per episode |
 | HentaiMama (videos) | its pages; MP4 1080p (subtitles in the picture), series pages with every episode |
 | NSFW R34 (videos) | 3D / 2D rule 34; HLS up to 1080p; tags include / exclude; more from the same animator |
 | Porcore (videos) | 3D / cartoon; HLS up to 1080p; related videos |

@@ -1,5 +1,6 @@
 package com.yoruc.mangacracker.ui
 
+import androidx.compose.foundation.background
 import android.net.Uri
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -190,7 +191,7 @@ fun AppRoot(open: String?) {
             androidx.compose.foundation.layout.Column {
             if (showMusic) MusicBar(if (showBar) Modifier else Modifier.navigationBarsPadding())
             if (showBar) {
-                NavigationBar(containerColor = Mc.Card, tonalElevation = 0.dp) {
+                NavigationBar(containerColor = androidx.compose.ui.graphics.Color.Transparent, tonalElevation = 0.dp, modifier = Modifier.background(Mc.Card).background(Mc.Wash)) {
                     tabs.forEach { t ->
                         NavigationBarItem(
                             selected = route == t.route,

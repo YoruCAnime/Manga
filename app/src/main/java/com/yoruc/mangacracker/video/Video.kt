@@ -95,7 +95,7 @@ val VideoRef.cardMaker: String
     get() = if (VideoSources.byId(source)?.titleFirst == true && title.isNotEmpty()) series else ""
 
 object VideoSources {
-    val all: List<VideoSource> = listOf(AnikotoSource, AnimeHeavenSource, AnitakuSource, HentaigasmSource, OppaiStreamSource, MuchoHentaiSource, HentaiMamaSource, HstreamSource, HentaiHavenSource, NsfwR34Source, HmvManiaSource, IwaraSource, PorcoreSource, SfmCompileSource, Rule34VideoSource, SpankBangSource, MissAvSource, SupJavSource, JavGuruSource, XvSource, XnSource, HahoSource, HentaiPlaySource, GogoanimeSource)
+    val all: List<VideoSource> = listOf(AnikotoSource, AnimeHeavenSource, AnitakuSource, HentaigasmSource, OppaiStreamSource, MuchoHentaiSource, HentaiMamaSource, HstreamSource, HentaiHavenSource, HentaiWorldSource, HentaiStreamSource, NsfwR34Source, HmvManiaSource, IwaraSource, PorcoreSource, SfmCompileSource, Rule34VideoSource, SpankBangSource, MissAvSource, SupJavSource, JavGuruSource, XvSource, XnSource, HahoSource, HentaiPlaySource, GogoanimeSource)
     fun byId(id: String) = all.firstOrNull { it.id == id }
 
     /** The groups of the Videos tab, in order. */

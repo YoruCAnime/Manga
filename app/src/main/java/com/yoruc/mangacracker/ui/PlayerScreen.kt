@@ -449,7 +449,22 @@ fun PlayerScreen(nav: Nav, key: String) {
         val bmp = runCatching { tv.getBitmap(192, (192 / ratio).toInt().coerceAtLeast(2)) }.getOrNull() ?: return
         if (which == 0) g.thumbA = bmp.asImageBitmap() else if (which == 1) g.thumbB = bmp.asImageBitmap()
     }
+    LaunchedEffect(gif, gif?.previewing) {
+        val g = gif ?: return@LaunchedEffect
+        if (!g.previewing) return@LaunchedEffect
+        try {
+            player.setSeekParameters(SeekParameters.EXACT)
+            player.seekTo(g.a); player.play()
+            while (true) {
+                delay(30)
+                val p = player.currentPosition
+                if (p >= g.b || p < g.a - 300) player.seekTo(g.a)
+                if (g.working != null || g.result != null || g.framesOpen) g.previewing = false
+            }
+        } finally { if (gif === g) player.pause() }
+    }
     fun gifPreview(g: GifEdit, ms: Long, exact: Boolean, which: Int) {
+        g.previewing = false
         val t = android.os.SystemClock.uptimeMillis()
         if (exact || t - lastScrub >= 120) {
             lastScrub = t
@@ -460,8 +475,9 @@ fun PlayerScreen(nav: Nav, key: String) {
     }
     fun makeGif(g: GifEdit) {
         val d = vm.details ?: return
+        g.previewing = false
         val strip = g.strip
-        val req = GifRequest(g.a, g.b, GifOptions(g.speed, g.pingPong, g.size, g.fps, g.perfectLoop && !g.pingPong),
+        val req = GifRequest(g.a, g.b, GifOptions(g.speed, g.pingPong, g.size, g.fps, g.perfectLoop && !g.pingPong, g.perfectLoop && !g.pingPong && g.smoothLoop),
             cut = if (strip != null) g.deleted else emptySet(), stripMs = strip?.startMs ?: 0, stripFps = strip?.frames?.fps ?: 30.0)
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         var lastPct = -1; var lastStage = ""
@@ -676,7 +692,7 @@ fun PlayerScreen(nav: Nav, key: String) {
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().safePad(top = false).padding(start = 10.dp, end = 10.dp, bottom = 2.dp)) {
                     if (showSpeeds) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
-                            items(SPEEDS) { s -> Pill(speedLabel(s), Modifier.clickable { setSpeed(s) }, if (s == speed) Mc.Blue else Color(0xCC1C2838)) }
+                            items(SPEEDS) { s -> Pill(speedLabel(s), Modifier.clickable { setSpeed(s) }, if (s == speed) Mc.Blue else Mc.Card2.copy(alpha = 0.80f)) }
                         }
                     }
                     if (showQuality) {
@@ -687,7 +703,7 @@ fun PlayerScreen(nav: Nav, key: String) {
                                     player.trackSelectionParameters = qualityParams(player.trackSelectionParameters.buildUpon(), h).build()
                                     // the choice stays for the next videos
                                     Repo.updateSettings { it.copy(videoQuality = h) }
-                                }, if (h == qualityCap) Mc.Blue else Color(0xCC1C2838))
+                                }, if (h == qualityCap) Mc.Blue else Mc.Card2.copy(alpha = 0.80f))
                             }
                         }
                     }
@@ -734,7 +750,7 @@ fun PlayerScreen(nav: Nav, key: String) {
                             }
                             val capturing = gifStart != null
                             BarBtn(Icons.Rounded.GifBox, if (capturing) "Stop GIF" else "GIF", tint = if (capturing) Color(0xFFFF4D4D) else Color.White, labels = labels) { gifButton() }
-                            Pill(speedLabel(speed), Modifier.padding(horizontal = 4.dp).clickable { showSpeeds = !showSpeeds; showQuality = false; show() }, if (speed != 1f) Mc.Blue else Color(0xCC1C2838))
+                            Pill(speedLabel(speed), Modifier.padding(horizontal = 4.dp).clickable { showSpeeds = !showSpeeds; showQuality = false; show() }, if (speed != 1f) Mc.Blue else Mc.Card2.copy(alpha = 0.80f))
                             BarBtn(if (looping) Icons.Rounded.RepeatOn else Icons.Rounded.Repeat, if (looping) "Loop on" else "Loop",
                                 tint = if (looping) Mc.Blue else Color.White, labels = labels) {
                                 looping = !looping
@@ -840,7 +856,7 @@ private fun qualityParams(b: TrackSelectionParameters.Builder, h: Int): TrackSel
 private fun speedLabel(s: Float) = (if (s % 1f == 0f) s.toInt().toString() else s.toString().trimEnd('0')) + "×"
 
 @Composable
-private fun Pill(text: String, modifier: Modifier = Modifier, bg: Color = Color(0xCC1C2838)) {
+private fun Pill(text: String, modifier: Modifier = Modifier, bg: Color = Mc.Card2.copy(alpha = 0.80f)) {
     Text(text, color = if (bg == Mc.Blue) Mc.Bg else Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
         modifier = modifier.clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 14.dp, vertical = 7.dp))
 }

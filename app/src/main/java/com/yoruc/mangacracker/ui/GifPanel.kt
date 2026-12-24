@@ -1,5 +1,13 @@
 package com.yoruc.mangacracker.ui
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -77,6 +85,13 @@ class GifEdit(val spanStart: Long, val spanEnd: Long) {
     var pingPong by mutableStateOf(false)
     /** Ends where the motion comes back to the start (gif/Loop.kt); not with ping-pong. */
     var perfectLoop by mutableStateOf(false)
+    /** With perfect loop: the end slides into the start (the join redrawn, not faded). */
+    var smoothLoop by mutableStateOf(false)
+    /** The picked part plays round and round in the video behind the panel. */
+    var previewing by mutableStateOf(false)
+    /** The handle under the finger (0 start, 1 end, 2 the whole part, -1 none) and whether it moves in fine steps. */
+    var dragging by mutableIntStateOf(-1)
+    var fine by mutableStateOf(false)
     var size by mutableStateOf(GifSize.P480)
     /** Frames per second picked (0 = auto: the size's own, lowered when needed to fit). */
     var fps by mutableIntStateOf(0)
@@ -154,6 +169,19 @@ class GifEdit(val spanStart: Long, val spanEnd: Long) {
         }
     }
 
+    /** The whole part moved by [d] ms from where it was ([a0], [b0]), its length kept. */
+    fun slide(a0: Long, b0: Long, d: Long) {
+        val len = b0 - a0
+        val na = (a0 + d).coerceIn(spanStart, maxOf(spanStart, spanEnd - len))
+        a = na; b = na + len
+    }
+    /** The last [ms] of what was captured (0 = all of it, up to the longest a GIF can be). */
+    fun last(ms: Long) {
+        b = spanEnd
+        a = maxOf(spanStart, spanEnd - (if (ms <= 0) GifClip.MAX_RANGE_MS else ms))
+        if (b - a < MIN_RANGE) a = maxOf(spanStart, b - MIN_RANGE)
+    }
+
     companion object { const val MIN_RANGE = 300L }
 }
 
@@ -190,9 +218,13 @@ fun GifPanel(
     onSave: () -> Unit, onShare: () -> Unit, onClose: () -> Unit,
     onFrames: () -> Unit = {}, onCancelFrames: () -> Unit = {},
 ) {
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)).background(Color(0xF2151F2E))
+    val panelScope = rememberCoroutineScope()
+    // after a jump of both ends: the end's small picture first, then (a moment later) the start's
+    fun settle(then: () -> Unit) { panelScope.launch { delay(700); if (g.dragging < 0 && !g.previewing) then() } }
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)).background(Mc.Card.copy(alpha = 0.95f))
         .padding(horizontal = 16.dp, vertical = 8.dp)) {
         // header
+        val res0 = g.result
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.GifBox, null, tint = Mc.Blue, modifier = Modifier.size(26.dp))
             Spacer(Modifier.width(6.dp))
@@ -200,8 +232,9 @@ fun GifPanel(
             Spacer(Modifier.width(14.dp))
             Text("${secs((g.b - g.a) / 1000.0)} picked  →  GIF ${secs(g.gifSeconds)}" + (if (g.speed != 1f) "  (${speedText(g.speed)})" else "") +
                 (if (g.strip != null && g.deleted.isNotEmpty()) "  · ${g.deleted.size} frames deleted" else ""),
-                color = Mc.Text2, fontSize = 13.sp)
-            Spacer(Modifier.weight(1f))
+                color = Mc.Text2, fontSize = 13.sp, maxLines = 1)
+            Text(if (g.fine) "   fine steps" else if (res0 == null && g.working == null && !g.framesOpen) "   drag an end or the middle · finger away from the bar = fine steps" else "",
+                color = if (g.fine) Mc.Pink else Mc.Text3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close GIF maker", tint = Mc.Text2) }
         }
         val res = g.result
@@ -217,7 +250,7 @@ fun GifPanel(
                 }
                 LinearProgressIndicator(progress = { g.fraction.coerceIn(0f, 1f) }, color = Mc.Blue, trackColor = Mc.Line,
                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(6.dp).clip(RoundedCornerShape(3.dp)))
-                Text("${speedText(g.speed)}${if (g.pingPong) " · ping-pong" else ""}${if (g.perfectLoop) " · perfect loop" else ""} · ${fpsText(g.fps)} · ${g.size.label} (${if (g.size.keepsPicture) "about" else "up to"} ${g.size.maxBytes / 1_000_000} MB)",
+                Text("${speedText(g.speed)}${if (g.pingPong) " · ping-pong" else ""}${if (g.perfectLoop) (if (g.smoothLoop) " · perfect loop, smooth" else " · perfect loop") else ""} · ${fpsText(g.fps)} · ${g.size.label} (${if (g.size.keepsPicture) "about" else "up to"} ${g.size.maxBytes / 1_000_000} MB)",
                     color = Mc.Text3, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
             }
             res != null -> Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -242,16 +275,26 @@ fun GifPanel(
                     RangeBar(g, onPreview, Modifier.weight(1f).padding(horizontal = 10.dp))
                     EndPick(g, 1, onPreview)
                 }
-                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Speed", color = Mc.Text3, fontSize = 12.sp, modifier = Modifier.width(44.dp))
                     GIF_SPEEDS.forEach { s -> Chip(speedText(s), g.speed == s) { g.speed = s } }
+                    Spacer(Modifier.width(10.dp))
+                    // the picked part round and round in the video behind: what the GIF will show
+                    Chip(if (g.previewing) "■  Stop" else "▶  Play part", g.previewing) { g.previewing = !g.previewing }
+                    Spacer(Modifier.width(10.dp))
+                    Text("Keep the last", color = Mc.Text3, fontSize = 12.sp)
+                    for (sec in listOf(2, 3, 5)) if (g.spanEnd - g.spanStart > sec * 1000L) Chip("$sec s", g.b == g.spanEnd && g.b - g.a == sec * 1000L) {
+                        g.previewing = false; g.last(sec * 1000L); onPreview(g.b, true, 1); settle { onPreview(g.a, true, 0) }
+                    }
+                    Chip("All", g.a == g.spanStart && g.b == g.spanEnd) { g.previewing = false; g.last(0); g.a = maxOf(g.spanStart, g.b - GifClip.MAX_RANGE_MS); onPreview(g.b, true, 1); settle { onPreview(g.a, true, 0) } }
                 }
-                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("FPS", color = Mc.Text3, fontSize = 12.sp, modifier = Modifier.width(44.dp))
                     GIF_FPS.forEach { f -> Chip(if (f == 0) "Auto" else "$f", g.fps == f) { g.fps = f } }
                     Spacer(Modifier.width(10.dp))
-                    Chip("⇄  Ping-pong", g.pingPong) { g.pingPong = !g.pingPong; if (g.pingPong) g.perfectLoop = false }
-                    Chip("∞  Perfect loop", g.perfectLoop) { g.perfectLoop = !g.perfectLoop; if (g.perfectLoop) g.pingPong = false }
+                    Chip("⇄  Ping-pong", g.pingPong) { g.pingPong = !g.pingPong; if (g.pingPong) { g.perfectLoop = false; g.smoothLoop = false } }
+                    Chip("∞  Perfect loop", g.perfectLoop && !g.smoothLoop) { g.perfectLoop = !(g.perfectLoop && !g.smoothLoop); g.smoothLoop = false; if (g.perfectLoop) g.pingPong = false }
+                    Chip("∞  Loop + smooth", g.perfectLoop && g.smoothLoop) { val on = !(g.perfectLoop && g.smoothLoop); g.perfectLoop = on; g.smoothLoop = on; if (on) g.pingPong = false }
                     Spacer(Modifier.width(10.dp))
                     Text(if (g.fps > 30) "extra frames made in between: smooth" else if (g.fps == 0) "fits the size" else "", color = Mc.Text3, fontSize = 12.sp)
                 }
@@ -301,14 +344,9 @@ private fun EndPick(g: GifEdit, which: Int, onPreview: (Long, Boolean, Int) -> U
         Thumb(if (which == 0) g.thumbA else g.thumbB, (if (which == 0) "Start " else "End ") + hundredths(if (which == 0) g.a else g.b))
         Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (d in listOf(-1, 1)) {
-                Text(if (d < 0) "‹ −1" else "+1 ›", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Mc.Card2)
-                        .semantics { contentDescription = (if (which == 0) "Start" else "End") + (if (d < 0) " one frame back" else " one frame on") }
-                        .clickable {
-                            g.move(which, (if (which == 0) g.a else g.b) + d * g.frameMs)
-                            onPreview(if (which == 0) g.a else g.b, true, which)
-                        }
-                        .padding(horizontal = 10.dp, vertical = 7.dp))
+                HoldBtn(if (d < 0) "‹ −1" else "+1 ›", (if (which == 0) "Start" else "End") + (if (d < 0) " one frame back" else " one frame on"),
+                    onStep = { g.previewing = false; g.move(which, (if (which == 0) g.a else g.b) + d * g.frameMs); onPreview(if (which == 0) g.a else g.b, false, which) },
+                    onDone = { onPreview(if (which == 0) g.a else g.b, true, which) })
             }
         }
     }
@@ -324,35 +362,63 @@ private fun Thumb(img: ImageBitmap?, label: String) {
     }
 }
 
-/** The captured span with the chosen range; drag either handle (or touch near it). */
+/** The captured span with the chosen range. A handle moves with the finger from where it is (it never jumps to the
+ *  touch); dragging between the handles slides the whole part; with the finger pulled away from the bar the same
+ *  drag moves a fifth as far, for the exact frame. A tap outside the part brings the nearer end there. */
 @Composable
 private fun RangeBar(g: GifEdit, onPreview: (Long, Boolean, Int) -> Unit, modifier: Modifier) {
     val preview by rememberUpdatedState(onPreview)
-    BoxWithConstraints(modifier.height(54.dp).semantics { contentDescription = "GIF range" }.pointerInput(g) {
+    val scope = rememberCoroutineScope()
+    BoxWithConstraints(modifier.height(64.dp).semantics { contentDescription = "GIF range" }.pointerInput(g) {
         awaitEachGesture {
             val down = awaitFirstDown()
+            g.previewing = false
             val span = (g.spanEnd - g.spanStart).coerceAtLeast(1)
-            val pad = 12.dp.toPx(); val w = size.width - 2 * pad
+            val pad = 16.dp.toPx(); val w = size.width - 2 * pad
             fun ms(x: Float) = g.spanStart + ((x - pad) / w * span).toLong()
             fun px(t: Long) = pad + (t - g.spanStart).toFloat() / span * w
-            val which = if (abs(down.position.x - px(g.a)) <= abs(down.position.x - px(g.b))) 0 else 1
+            val x0 = down.position.x; val xa = px(g.a); val xb = px(g.b); val grab = 30.dp.toPx()
+            val near = abs(x0 - xa) <= grab || abs(x0 - xb) <= grab
+            // 0 = the start, 1 = the end, 2 = the whole part
+            val which = when {
+                near -> if (abs(x0 - xa) <= abs(x0 - xb)) 0 else 1
+                x0 > xa && x0 < xb -> 2
+                else -> if (x0 < xa) 0 else 1
+            }
             down.consume()
-            g.move(which, ms(down.position.x)); preview(if (which == 0) g.a else g.b, false, which)
+            val a0 = g.a; val b0 = g.b
+            var moved = 0f; var lastX = x0; var far = 0f
+            g.dragging = which
             while (true) {
                 val ev = awaitPointerEvent()
                 val c = ev.changes.firstOrNull { it.id == down.id } ?: break
                 if (!c.pressed) { c.consume(); break }
-                g.move(which, ms(c.position.x)); preview(if (which == 0) g.a else g.b, false, which)
+                val fine = abs(c.position.y - size.height / 2f) > 60.dp.toPx()
+                g.fine = fine
+                moved += (c.position.x - lastX) / w * span * (if (fine) 0.2f else 1f)
+                far = maxOf(far, abs(c.position.x - x0))
+                lastX = c.position.x
+                if (far > viewConfiguration.touchSlop) {
+                    when (which) { 0 -> g.move(0, a0 + moved.toLong()); 1 -> g.move(1, b0 + moved.toLong()); else -> g.slide(a0, b0, moved.toLong()) }
+                    preview(if (which == 1) g.b else g.a, false, which)
+                }
                 c.consume()
             }
-            preview(if (which == 0) g.a else g.b, true, which)
+            g.dragging = -1; g.fine = false
+            // a plain tap outside the part: the nearer end goes there
+            if (far <= viewConfiguration.touchSlop && !near && which != 2) g.move(which, ms(x0))
+            if (which == 2) {
+                // both small pictures follow: the end first, then back to the start
+                preview(g.b, true, 1)
+                scope.launch { delay(700); if (g.dragging < 0 && !g.previewing) preview(g.a, true, 0) }
+            } else preview(if (which == 0) g.a else g.b, true, which)
         }
     }) {
         Canvas(Modifier.fillMaxSize()) {
-            val pad = 12.dp.toPx(); val w = size.width - 2 * pad
+            val pad = 16.dp.toPx(); val w = size.width - 2 * pad
             val span = (g.spanEnd - g.spanStart).coerceAtLeast(1).toFloat()
             val xa = pad + (g.a - g.spanStart) / span * w; val xb = pad + (g.b - g.spanStart) / span * w
-            val top = size.height * 0.18f; val h = size.height * 0.64f
+            val top = size.height * 0.2f; val h = size.height * 0.6f
             drawRoundRect(Color(0x26FFFFFF), Offset(pad, top), Size(w, h), CornerRadius(8.dp.toPx()))
             // one tick a second
             val secs = (span / 1000).toInt()
@@ -360,15 +426,38 @@ private fun RangeBar(g: GifEdit, onPreview: (Long, Boolean, Int) -> Unit, modifi
                 val x = pad + (s * 1000f) / span * w
                 drawLine(Color(0x33FFFFFF), Offset(x, top + h * 0.3f), Offset(x, top + h * 0.7f), 1.dp.toPx())
             }
-            drawRoundRect(Mc.Blue.copy(alpha = 0.22f), Offset(xa, top), Size(xb - xa, h))
+            drawRoundRect(Mc.Blue.copy(alpha = if (g.dragging == 2) 0.38f else 0.22f), Offset(xa, top), Size(xb - xa, h))
             drawRoundRect(Mc.Blue, Offset(xa, top), Size(xb - xa, h), style = Stroke(2.dp.toPx()))
-            for (x in listOf(xa, xb)) {
-                val hw = 7.dp.toPx()
-                drawRoundRect(Mc.Blue, Offset(x - hw, 0f), Size(hw * 2, size.height), CornerRadius(hw))
-                drawLine(Mc.Bg, Offset(x, size.height * 0.35f), Offset(x, size.height * 0.65f), 2.dp.toPx())
+            listOf(xa, xb).forEachIndexed { i, x ->
+                // the handle held is wider and takes the look's second colour
+                val held = g.dragging == i
+                val hw = (if (held) 12 else 9).dp.toPx()
+                drawRoundRect(if (held) Mc.Pink else Mc.Blue, Offset(x - hw, 0f), Size(hw * 2, size.height), CornerRadius(hw))
+                drawLine(Mc.Bg, Offset(x - 2.5f.dp.toPx(), size.height * 0.35f), Offset(x - 2.5f.dp.toPx(), size.height * 0.65f), 2.dp.toPx())
+                drawLine(Mc.Bg, Offset(x + 2.5f.dp.toPx(), size.height * 0.35f), Offset(x + 2.5f.dp.toPx(), size.height * 0.65f), 2.dp.toPx())
             }
         }
     }
+}
+
+/** A step button: one step a tap; held down it keeps stepping, faster after a moment. [onDone] when the finger lifts. */
+@Composable
+private fun HoldBtn(text: String, desc: String, onStep: () -> Unit, onDone: () -> Unit) {
+    val step by rememberUpdatedState(onStep)
+    val done by rememberUpdatedState(onDone)
+    Text(text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(Mc.Card2)
+            .semantics { contentDescription = desc; onClick { step(); done(); true } }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown().consume()
+                    step()
+                    var wait = 380L
+                    while (withTimeoutOrNull(wait) { waitForUpOrCancellation(); true } == null) { step(); wait = if (wait > 200) 110L else maxOf(45L, wait - 8) }
+                    done()
+                }
+            }
+            .padding(horizontal = 13.dp, vertical = 9.dp))
 }
 
 /** A size chip: "480p · ~20 MB" (the picture is kept, the file about that), "Small · 5 MB". */

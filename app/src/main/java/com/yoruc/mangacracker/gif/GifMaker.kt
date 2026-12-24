@@ -31,7 +31,9 @@ enum class GifSize(val label: String, val maxBytes: Long, val maxWidth: Int, val
 /** [fps] = frames per second the user picked (0 = the size's own, lowered if needed to fit). */
 data class GifOptions(val speed: Float = 1f, val pingPong: Boolean = false, val size: GifSize = GifSize.P480, val fps: Int = 0,
     /** Perfect loop: ends where the motion comes back to the start (see [Loop]); not with ping-pong. */
-    val loop: Boolean = false)
+    val loop: Boolean = false,
+    /** With [loop]: the first frames redrawn so the end slides into the start (LoopFrames smooth). */
+    val smoothLoop: Boolean = false)
 
 /** Frame-rate choices, 0 = auto (GIF delays are in 1/100 s, so 50 is the most a GIF can really play). */
 val GIF_FPS = listOf(0, 24, 30, 50)
@@ -103,7 +105,7 @@ class GifCancelled : RuntimeException("cancelled")
  */
 class GifMaker(frames: FrameSource, private val opts: GifOptions) {
     /** The frames, made to loop when [GifOptions.loop] is on (the last one is then the wrap target, never shown). */
-    private val src: FrameSource = if (opts.loop && !opts.pingPong) Loop.find(frames)?.let { LoopFrames(frames, it) } ?: frames else frames
+    private val src: FrameSource = if (opts.loop && !opts.pingPong) Loop.find(frames)?.let { LoopFrames(frames, it, opts.smoothLoop) } ?: frames else frames
     /** The seam the perfect loop uses (null: off, or too few frames). */
     val loopFound: Loop.Found? get() = (src as? LoopFrames)?.loop
     var progress: (String, Float) -> Unit = { _, _ -> }
