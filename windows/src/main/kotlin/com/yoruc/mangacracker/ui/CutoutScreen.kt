@@ -242,7 +242,7 @@ fun CutoutScreen(req: CutoutRequest, onClose: () -> Unit) {
                                 }
                             })
                         phase?.let {
-                            Column(Modifier.align(Alignment.Center).clip(RoundedCornerShape(12.dp)).background(Color(0xE60B1622)).padding(20.dp),
+                            Column(Modifier.align(Alignment.Center).clip(RoundedCornerShape(12.dp)).background(Mc.Bg.copy(alpha = 0.90f)).padding(20.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
                                 CircularProgressIndicator(color = Mc.Blue)
                                 Spacer(Modifier.height(10.dp))

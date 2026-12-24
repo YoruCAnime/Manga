@@ -233,7 +233,7 @@ private fun FrameCard(
     val shape = RoundedCornerShape(6.dp)
     Column(
         Modifier.width(112.dp).clip(shape)
-            .background(if (picked) Color(0x553DB4F2) else Mc.Card2)
+            .background(if (picked) Mc.Blue.copy(alpha = 0.33f) else Mc.Card2)
             .border(2.dp, if (picked) Mc.Blue else if (shown) Color(0xFFFF5C8A) else Color.Transparent, shape)
             .padding(4.dp),
     ) {
@@ -241,7 +241,7 @@ private fun FrameCard(
             pic?.let { Image(it, "Frame ${i + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
             // one click deletes just this frame
             Box(Modifier.align(Alignment.TopEnd).padding(2.dp).size(20.dp).clip(RoundedCornerShape(10.dp))
-                .background(Color(0xCC0B1622)).clickable(onClick = onDeleteOne), contentAlignment = Alignment.Center) {
+                .background(Mc.Bg.copy(alpha = 0.80f)).clickable(onClick = onDeleteOne), contentAlignment = Alignment.Center) {
                 Text("✕", color = Color(0xFFFF8A80), fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }

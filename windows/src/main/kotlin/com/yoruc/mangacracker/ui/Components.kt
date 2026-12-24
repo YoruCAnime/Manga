@@ -1,5 +1,6 @@
 package com.yoruc.mangacracker.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -66,7 +67,7 @@ import com.yoruc.mangacracker.core.ReadMarks
 import com.yoruc.mangacracker.sources.Sources
 import com.yoruc.mangacracker.ui.theme.Mc
 
-val CardShape = RoundedCornerShape(6.dp)
+val CardShape = RoundedCornerShape(10.dp)
 
 /** Soft moving shimmer used while covers and pages load. */
 @Composable
@@ -133,7 +134,7 @@ fun MangaCard(
             Cover(ref.cover, Modifier.fillMaxSize())
             Box(
                 Modifier.fillMaxWidth().height(48.dp).align(Alignment.BottomCenter)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xAA05101A))))
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Mc.Bg.copy(alpha = 0.67f))))
             )
             if (badge != null || mark != null) {
                 Column(Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -204,14 +205,17 @@ private fun ReadPill(m: ReadMark) {
     }
     Text(
         label, color = color, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-        modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0xD90B1622)).padding(horizontal = 5.dp, vertical = 1.dp)
+        modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Mc.Bg.copy(alpha = 0.85f)).padding(horizontal = 5.dp, vertical = 1.dp)
     )
 }
 
 @Composable
 fun SectionHeader(title: String, modifier: Modifier = Modifier, action: String? = null, onAction: (() -> Unit)? = null) {
     Row(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title.uppercase(), color = Mc.Text2, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 0.6.sp, modifier = Modifier.weight(1f))
+        // the look's two colours as a slanted mark before the title
+        Box(Modifier.width(5.dp).height(16.dp).graphicsLayer { rotationZ = 12f }.clip(RoundedCornerShape(50)).background(Mc.Glow))
+        Spacer(Modifier.width(9.dp))
+        Text(title.uppercase(), color = Mc.Text, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, letterSpacing = 1.1.sp, modifier = Modifier.weight(1f))
         if (action != null && onAction != null) {
             // a real button (it was faint grey text, easy to miss and small to hit)
             Text(action, color = Mc.Blue, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,

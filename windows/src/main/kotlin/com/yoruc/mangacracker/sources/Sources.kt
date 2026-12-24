@@ -10,6 +10,7 @@ object Sources {
             HitomiSource, JestfulSource, Hentai20Source, Manhwa18NetSource, Manhwa18CcSource, Manga18ClubSource,
             Hentai2ReadSource, HentaiFoxSource, NhentaiXxxSource, MangaDexSource, ToonilySource, PururinSource, IMHentaiSource,
             OmegaScansSource, MangaDistrictSource, EightMusesSource, MultpornSource, WnacgSource, HentaiWebtoonSource, HentaiHereSource, DoujinsSource,
+            HentaiEraSource, MangaPillSource, WeebCentralSource,
         )
     }
 

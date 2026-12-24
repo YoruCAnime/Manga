@@ -16,7 +16,7 @@ version is just unzipped over the old folder.
 
 ## Using it
 
-Start it from MangaCracker.exe (or your shortcut). The title bar shows the version (MangaCracker 1.5.6).
+Start it from MangaCracker.exe (or your shortcut). The title bar shows the version (MangaCracker 1.6.0).
 
 - **Left rail**: Home, Library, Browse, Videos, Music, Updates, More (the phone's bottom bar).
 - **Going back**: Esc, Alt+←, the mouse's back button, or the ← arrows. **F11** = full screen.
@@ -34,11 +34,17 @@ Start it from MangaCracker.exe (or your shortcut). The title bar shows the versi
   that genre from the sources you read; **★ Pin this genre** keeps it first and makes it lead the mix, **+ Add a genre**
   takes one you type. **↻ Refresh** brings other titles each time (further pages, the next genres down your list).
 - **More › Settings › Display**: *Interface size* (Small / Normal / Large / Extra large) draws text, covers and buttons
-  bigger or smaller; *Brighter small text* lightens the grey of dates, hints and counts.
+  bigger or smaller; *Brighter small text* lightens the grey of dates, hints and counts; *Look* picks the app's
+  colours: **Sakura Night** (violet night with cherry-blossom pink, the default), **Neon Akiba** (black-blue with
+  cyan and hot pink), **Amethyst** (purple and peach) or **AniList Navy** (the look the app had before).
 - The **GIF editor** opens with the size, speed, frame rate and loop kind you used last.
 - **New in 1.5.0**: reading sources Omega Scans, Manga District, 8muses, Multporn (a new *Comics 18+* shelf in Browse)
   and wnacg (Chinese-language galleries); video sources Hentai AHO, Hentai Play and Gogoanime. Oppai Stream works again
   after the site was rebuilt. A site that turns a whole country away says so ("turn your VPN on") instead of an error code.
+- **New in 1.6.0**: the four looks above (section titles carry a small two-colour mark, picked pills glow in the
+  look's two colours, covers are rounder); reading sources **HentaiEra** (Doujinshi 18+), **MangaPill** and
+  **Weeb Central** (Manga); video sources **Hentai World** (new releases, most viewed, search, 108 tags) and **Hentai Stream** (about 1,500 series, 517 genres), both
+  direct MP4; the GIF editor's arrow keys go round at the ends.
 - **New in 1.5.4**: hentai music videos. Videos has a new **Music videos** group with **HMV Mania** (every video of
   the site, its Top 50, genres, makers; MP4 up to 1080p) and **Iwara** (Latest / Popular show the videos tagged HMV; a
   search or another tag covers the whole site: MMD, 3D, fap hero). Both play in the app's own player, so Record, GIF
@@ -101,7 +107,7 @@ Start it from MangaCracker.exe (or your shortcut). The title bar shows the versi
 - **GIF**: opens the GIF editor in place of the video, like ScreenToGif: **every frame from where you paused, in a row of
   boxes**, each with its own number (#) and time. **Delete what you don't want; whatever is left is your GIF**,
   and the preview above loops exactly that. No start or end to set. A click shows a frame and picks / unpicks it,
-  sliding across boxes picks the run, the ✕ on a box deletes it; ← → step the shown frame (Shift 10). Buttons:
+  sliding across boxes picks the run, the ✕ on a box deletes it; ← → step the shown frame (Shift 10); on the last frame a new press of → goes round to the first one, and ← on the first goes to the last (a key held down stops at the end); Home / End jump to the first / last frame. Buttons:
   **« Delete all before #N**, **Delete**, **Delete all after #N »** (from the frame you clicked last), **Select between**
   (click two frames, this picks all between them), None, **Delete frames [first #] to [last #]**, Undo (Ctrl+Z), Restore
   all; the Delete key deletes the picked frames, or the shown one (again = the next). You can delete anywhere, also in
@@ -110,9 +116,13 @@ Start it from MangaCracker.exe (or your shortcut). The title bar shows the versi
   Size (Tiny 2 MB / Small 5 MB / Big 10 MB / **480p** ~20 MB, the default / **720p** ~40 MB: the two "p" sizes keep
   their picture size and at least 20 fps, the file may end up a little over; the others shrink to fit), speed
   (0.25× to 2×: slow motion draws smooth in-between frames with RIFE, evenly spaced, also for crops of any shape),
-  ping-pong, **Perfect loop** (the GIF ends where the motion comes back to its start, found near the ends of the frames
-  you kept, so it wraps round without a jump; slow motion draws its in-betweens across the wrap too; when nothing
-  comes back, the end fades into the start), **Ping-pong + smooth loop** (forward and back, slowing gently into each
+  ping-pong, **Perfect loop** (it finds two frames in the part you kept that show the same picture with the
+  motion going the same way, and the GIF runs from one to the other, so it wraps round without a jump and nothing is
+  blended; every frame is compared with every other and the closest matching pair wins (one round, the smallest file), so trim a little more than one round and it cuts
+  the rest off; the editor says which frames it used; slow motion draws its in-betweens across the wrap too; when no
+  frame comes back it cuts at the two closest frames and says so), **Perfect loop + smooth** (the same loop, and
+  the first quarter second is redrawn so the end slides into the start: the motion is moved, never faded, so even a
+  match that is a little off has no small jump; skipped when the two frames are too far apart), **Ping-pong + smooth loop** (forward and back, slowing gently into each
   turn and out of it, so it loops with no jump and no bounce; a little longer than plain ping-pong), FPS (Auto /
   24 / 30 / 50: 50 makes smooth in-between frames), **✂ Crop** (a box over the preview: drag inside to move it, its
   edges / corners to size it, or outside to draw a new one; shapes Free / 1:1 / 4:3 / 16:9 / 9:16, its size in video

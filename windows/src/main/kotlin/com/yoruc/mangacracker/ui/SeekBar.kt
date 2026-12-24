@@ -105,13 +105,13 @@ fun SeekBar(
             drawRoundRect(Color(0x66FFFFFF), Offset(left, y), Size(w * bufFrac, th), cr)
             drawRoundRect(Mc.Blue, Offset(left, y), Size(w * frac, th), cr)
             drawCircle(Mc.Blue, r, Offset(left + w * frac, size.height / 2))
-            if (drag != null) drawCircle(Color(0x553DB4F2), r * 1.9f, Offset(left + w * frac, size.height / 2))
+            if (drag != null) drawCircle(Mc.Blue.copy(alpha = 0.33f), r * 1.9f, Offset(left + w * frac, size.height / 2))
         }
         drag?.let { f ->
             // time bubble above the finger, kept on screen
             val bw = 64.dp
             val x = (INSET + (maxWidth - INSET * 2) * f - bw / 2).coerceIn(0.dp, maxWidth - bw)
-            Box(Modifier.offset(x = x, y = (-36).dp).width(bw).clip(RoundedCornerShape(8.dp)).background(Color(0xE60B1622)).padding(vertical = 5.dp)) {
+            Box(Modifier.offset(x = x, y = (-36).dp).width(bw).clip(RoundedCornerShape(8.dp)).background(Mc.Bg.copy(alpha = 0.90f)).padding(vertical = 5.dp)) {
                 Text(clock((f * dur).toLong() / 1000), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.Center).width(bw))
             }

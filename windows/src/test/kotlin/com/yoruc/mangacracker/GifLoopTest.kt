@@ -13,7 +13,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** Perfect loop: the seam is found where the motion comes back, a held drawing isn't doubled, no repeat = fade. */
+/** Perfect loop: the seam is found where the motion comes back, a held drawing isn't doubled, no repeat = the closest frames, never blended. */
 class GifLoopTest {
     private val w = 160; private val h = 90
 
@@ -34,7 +34,7 @@ class GifLoopTest {
         val f = clip(30, 24, phase = 2)
         val lp = Loop.find(f)!!
         println("[loop] $lp")
-        assertEquals("no fade", 0, lp.fade)
+        assertTrue("matched", lp.matched)
         assertEquals("one round", 24, lp.end - lp.start)
         val lf = LoopFrames(f, lp)
         assertEquals("shown + target", 25, lf.count)
@@ -46,17 +46,48 @@ class GifLoopTest {
         val f = clip(31, 24, hold = 3)
         val lp = Loop.find(f)!!
         println("[loop] held: $lp")
-        assertEquals(0, lp.fade)
+        assertTrue(lp.matched)
         assertEquals("ends at the first frame of the end hold", 24, lp.end - lp.start)
     }
 
-    @Test fun noRepeatFades() {
+    @Test fun noRepeatNeverBlends() {
         val f = clip(40, 200, drift = true)
         val lp = Loop.find(f)!!
         println("[loop] none: $lp")
-        assertTrue("fades", lp.fade > 0)
+        assertTrue("says nothing came back", !lp.matched)
+        assertTrue("keeps at least half", lp.end - lp.start >= 20)
         val lf = LoopFrames(f, lp)
-        assertTrue("wraps to the start", lf.frame(lf.count - 1).contentEquals(lf.frame(0)))
+        for (i in 0 until lf.count) assertTrue("frame $i is a real frame", lf.frame(i) === f.frame(lp.start + i))
+    }
+
+    @Test fun seamInTheMiddle() {
+        // the trim holds a lead-in that never comes back (the ball drifting), then two rounds: the loop is cut from
+        // inside the part, not only looked for at its two ends
+        val lead = ListFrames((0 until 20).map { k ->
+            IntArray(w * h) { i -> val dx = i % w - (10.0 + 7 * k); val dy = i / w - 8.0; if (dx * dx + dy * dy < 36) 0xF04060 else (0x203040 + (i % w / 20) * 0x000800) }
+        }, w, h, 24.0)
+        val rounds = clip(52, 24, phase = 5)
+        val f = ListFrames((0 until 20).map { lead.frame(it) } + (0 until 52).map { rounds.frame(it) }, w, h, 24.0)
+        val lp = Loop.find(f)!!
+        println("[loop] middle: $lp")
+        assertTrue("matched", lp.matched)
+        assertTrue("starts after the lead-in", lp.start >= 20)
+        assertEquals("one round: the closest match", 24, lp.end - lp.start)
+        assertTrue("same picture at both ends", f.frame(lp.start).contentEquals(f.frame(lp.end)))
+    }
+
+    @Test fun backAndForthKeepsDirection() {
+        // a ball going left-right-left: it passes every spot twice a round, going opposite ways; the seam has to
+        // join two frames where it moves the same way
+        val period = 20
+        fun x(k: Int): Double { val q = k % period; return 30.0 + 10.0 * (if (q < period / 2) q else period - q) }
+        val f = ListFrames((0 until 47).map { k ->
+            val cx = x(k + 3); IntArray(w * h) { i -> val dx = i % w - cx; val dy = i / w - 45.0; if (dx * dx + dy * dy < 100) 0xF04060 else 0x203040 }
+        }, w, h, 24.0)
+        val lp = Loop.find(f)!!
+        println("[loop] back and forth: $lp")
+        assertTrue(lp.matched)
+        assertEquals("one round", period, lp.end - lp.start)
     }
 
     @Test fun gifLengths() {

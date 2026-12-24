@@ -136,10 +136,13 @@ fun GifEditor(src: GifSource, at: Double, savedDemo: File? = null, onClose: () -
     var speed by remember { mutableStateOf(last.gifSpeed.takeIf { it in 0.1f..4f } ?: 1f) }
     var pingPong by remember { mutableStateOf(last.gifLoop == 1 || last.gifLoop == 3) }
     var smoothTurn by remember { mutableStateOf(last.gifLoop == 3) }  // with ping-pong: eased turns (Ping-pong + smooth loop)
-    var perfectLoop by remember { mutableStateOf(last.gifLoop == 2) }   // ends where the motion comes back to the start
+    var smoothLoop by remember { mutableStateOf(last.gifLoop == 4) }   // with the perfect loop: the join redrawn, no small jump
+    var perfectLoop by remember { mutableStateOf(last.gifLoop == 2 || last.gifLoop == 4) }   // ends where the motion comes back to the start
+    val pauseKey = remember { HeldKey() }
+    var loopNote by remember { mutableStateOf("") }                     // which frames the perfect loop runs between
     var gifFps by remember { mutableIntStateOf(last.gifFps.takeIf { it in com.yoruc.mangacracker.gif.GIF_FPS } ?: 0) }      // 0 = auto
-    LaunchedEffect(size, speed, pingPong, smoothTurn, perfectLoop, gifFps) {
-        val loop = if (pingPong && smoothTurn) 3 else if (pingPong) 1 else if (perfectLoop) 2 else 0
+    LaunchedEffect(size, speed, pingPong, smoothTurn, perfectLoop, smoothLoop, gifFps) {
+        val loop = if (pingPong && smoothTurn) 3 else if (pingPong) 1 else if (perfectLoop && smoothLoop) 4 else if (perfectLoop) 2 else 0
         com.yoruc.mangacracker.core.Repo.updateSettings { s ->
             if (s.gifSize == size.name && s.gifSpeed == speed && s.gifFps == gifFps && s.gifLoop == loop) s
             else s.copy(gifSize = size.name, gifSpeed = speed, gifFps = gifFps, gifLoop = loop)
@@ -188,12 +191,16 @@ fun GifEditor(src: GifSource, at: Double, savedDemo: File? = null, onClose: () -
         deleted = u; undo = undo.dropLast(1)
     }
     /** The shown frame [step] frames on (deleted ones skipped). */
-    fun stepShown(step: Int) {
+    /** [wrap]: already on the last (first) frame, a new press goes round to the first (last) one. */
+    fun stepShown(step: Int, wrap: Boolean = false) {
         val n = frames?.count ?: return
         var i = head; var left = kotlin.math.abs(step); val d = if (step < 0) -1 else 1
         while (left > 0) { var j = i + d; while (j in 0 until n && j in deleted) j += d; if (j !in 0 until n) break; i = j; left-- }
+        if (i == head && wrap) i = (if (d > 0) (0 until n) else (n - 1 downTo 0)).firstOrNull { it !in deleted } ?: i
         playing = false; head = i
     }
+    // an arrow key held down runs to the end and stops there; only a new press goes round
+    var arrowHeld by remember { mutableStateOf(false) }
     DisposableEffect(Unit) { onDispose { frames?.close() } }
 
     // the preview with the painted areas blurred (the mask at the preview frames' size, the whole picture)
@@ -213,13 +220,19 @@ fun GifEditor(src: GifSource, at: Double, savedDemo: File? = null, onClose: () -
     }
 
     // the looping preview: speed and ping-pong as the GIF will have them, deleted frames skipped
-    LaunchedEffect(frames, kept, speed, pingPong, smoothTurn, perfectLoop, playing, previewMask, blurStrength) {
+    LaunchedEffect(frames, kept, speed, pingPong, smoothTurn, perfectLoop, smoothLoop, playing, previewMask, blurStrength) {
         val f = frames ?: return@LaunchedEffect
         val all = kept.ifEmpty { return@LaunchedEffect }
         // perfect loop: only the frames the GIF will show (the seam found the same way, on these frames)
-        val list = if (!perfectLoop || pingPong) all else withContext(Dispatchers.Default) {
+        val list = if (!perfectLoop || pingPong) all.also { loopNote = "" } else withContext(Dispatchers.Default) {
             runCatching { Loop.find(PickedFrames(f, all.toIntArray())) }.getOrNull()
-        }?.let { lp -> all.subList(lp.start, minOf(all.size, lp.end)).ifEmpty { all } } ?: all
+        }?.let { lp ->
+            val a = all[lp.start] + 1; val b = all[minOf(all.size - 1, lp.end)] + 1
+            loopNote = (if (lp.matched) "loop: frame #$a to #$b, the same picture at both ends"
+                else "no frame comes back here: cut at the two closest frames (#$a, #$b), try a longer part") +
+                (if (!smoothLoop) "" else if (lp.joinable) " · the join is redrawn smooth in the GIF" else " · too far apart to smooth")
+            all.subList(lp.start, minOf(all.size, lp.end)).ifEmpty { all }
+        } ?: all.also { loopNote = "too few frames to loop" }
         var dir = 1
         var k = list.indexOf(head)
         // paused: the shown frame stays where it is, even outside the part (it was picked in the frame list)
@@ -252,7 +265,7 @@ fun GifEditor(src: GifSource, at: Double, savedDemo: File? = null, onClose: () -
         val cut = deleted.filter { it in first..last }.toSet(); val ws = winStart; val wfps = f.fps
         val part = crop?.takeUnless { it.full }
         val blurNow = strokes.takeIf { l -> l.any { !it.erase } }; val strengthNow = blurStrength
-        note("make: kept ${kept.size}, #${first + 1}-#${last + 1}, $from to $to, fps $wfps, ${cut.size} cut inside, ${size.name} speed $speed gif fps $gifFps${if (pingPong) (if (smoothTurn) " ping-pong smooth" else " ping-pong") else ""}${if (perfectLoop && !pingPong) " perfect loop" else ""}" + (part?.let { ", crop $it" } ?: "") +
+        note("make: kept ${kept.size}, #${first + 1}-#${last + 1}, $from to $to, fps $wfps, ${cut.size} cut inside, ${size.name} speed $speed gif fps $gifFps${if (pingPong) (if (smoothTurn) " ping-pong smooth" else " ping-pong") else ""}${if (perfectLoop && !pingPong) (if (smoothLoop) " perfect loop smooth" else " perfect loop") else ""}" + (part?.let { ", crop $it" } ?: "") +
             (blurNow?.let { ", blur ${it.size} strokes" } ?: ""))
         val out =Desktop.freeFile(Desktop.clips, Desktop.clean("${src.title} ${clockS(from)}-${clockS(to)}".replace(':', '.')), "gif")
         making = "Getting the frames" to 0f
@@ -277,7 +290,7 @@ fun GifEditor(src: GifSource, at: Double, savedDemo: File? = null, onClose: () -
                     val picked = if (keepIdx == null) big else PickedFrames(big, keepIdx)
                     // the painted areas blurred on every frame (the frames show the crop: the strokes are placed in it)
                     val final = blurNow?.let { BlurredFrames(picked, it, part?.let { c -> floatArrayOf(c.x, c.y, c.w, c.h) }, strengthNow) } ?: picked
-                    ClipRecorder.gif(final, GifOptions(speed, pingPong, size, gifFps, perfectLoop && !pingPong, smoothTurn = pingPong && smoothTurn), out) { what, p -> making = what to 0.3f + 0.7f * p }
+                    ClipRecorder.gif(final, GifOptions(speed, pingPong, size, gifFps, perfectLoop && !pingPong, smoothTurn = pingPong && smoothTurn, smoothLoop = perfectLoop && !pingPong && smoothLoop), out) { what, p -> making = what to 0.3f + 0.7f * p }
                 } finally { big.close() }
             }.onSuccess { done = it; playing = false; note(ClipRecorder.lastGifInfo); gifDoneProbe?.invoke(it) }.onFailure {
                 // the editor closed while making: no message on the screen it left
@@ -293,6 +306,9 @@ fun GifEditor(src: GifSource, at: Double, savedDemo: File? = null, onClose: () -
         Column(
             Modifier.fillMaxSize().background(Mc.Bg).focusRequester(keys).focusable()
                 .onPreviewKeyEvent { e ->
+                    // play / pause: once a press, however long the key stays down, and its release clicks no button
+                    if (e.key == Key.Spacebar && frames != null && done == null && !typing) { if (pauseKey.press(e)) playing = !playing; return@onPreviewKeyEvent true }
+                    if (e.type == KeyEventType.KeyUp && (e.key == Key.DirectionLeft || e.key == Key.DirectionRight)) arrowHeld = false
                     // while the saved GIF's box is up, the editor's keys rest
                     if (e.type != KeyEventType.KeyDown || frames == null || done != null || typing) return@onPreviewKeyEvent false
                     val step = if (e.isShiftPressed) 10 else 1
@@ -301,9 +317,10 @@ fun GifEditor(src: GifSource, at: Double, savedDemo: File? = null, onClose: () -
                         Key.Delete -> if (sel.isEmpty() && playing) playing = false else deleteFrames(if (sel.isEmpty()) setOf(head) else sel)
                         Key.Z -> if (!e.isCtrlPressed) return@onPreviewKeyEvent false
                             else if (painting && strokes.isNotEmpty()) strokes = strokes.dropLast(1) else undoDelete()
-                        Key.DirectionLeft -> stepShown(-step)
-                        Key.DirectionRight -> stepShown(step)
-                        Key.Spacebar -> playing = !playing
+                        Key.DirectionLeft -> { stepShown(-step, wrap = !arrowHeld); arrowHeld = true }
+                        Key.DirectionRight -> { stepShown(step, wrap = !arrowHeld); arrowHeld = true }
+                        Key.MoveHome -> stepShown(-100_000)
+                        Key.MoveEnd -> stepShown(100_000)
                         Key.Enter -> make()
                         else -> return@onPreviewKeyEvent false
                     }
@@ -402,7 +419,11 @@ fun GifEditor(src: GifSource, at: Double, savedDemo: File? = null, onClose: () -
                     GIF_FPS.forEach { v -> Chip(if (v == 0) "Auto" else "$v", gifFps == v) { gifFps = v } }
                     Spacer(Modifier.width(10.dp))
                     Chip("Ping-pong", pingPong && !smoothTurn) { pingPong = !(pingPong && !smoothTurn); smoothTurn = false; if (pingPong) perfectLoop = false }
-                    Chip("Perfect loop", perfectLoop) { perfectLoop = !perfectLoop; if (perfectLoop) { pingPong = false; smoothTurn = false } }
+                    Chip("Perfect loop", perfectLoop && !smoothLoop) { perfectLoop = !(perfectLoop && !smoothLoop); smoothLoop = false; if (perfectLoop) { pingPong = false; smoothTurn = false } }
+                    // the same loop, its join redrawn: no small jump where the end meets the start
+                    Chip("Perfect loop + smooth", perfectLoop && smoothLoop) {
+                        val on = !(perfectLoop && smoothLoop); perfectLoop = on; smoothLoop = on; if (on) { pingPong = false; smoothTurn = false }
+                    }
                     // forward and back with soft turns: loops with no jump and no bounce
                     Chip("Ping-pong + smooth loop", pingPong && smoothTurn) {
                         val on = !(pingPong && smoothTurn); pingPong = on; smoothTurn = on; if (on) perfectLoop = false
@@ -415,6 +436,7 @@ fun GifEditor(src: GifSource, at: Double, savedDemo: File? = null, onClose: () -
                     }
                     Chip(if (strokes.any { !it.erase }) "Blur brush · on" else "Blur brush", painting) { painting = !painting; runCatching { keys.requestFocus() } }
                     Text(when {
+                        loopNote.isNotEmpty() -> "  $loopNote"
                         gifFps <= 30 && speed >= 1f -> ""
                         Rife.available -> "  in-between frames drawn by RIFE (graphics card): smooth"
                         else -> "  extra frames made in between: smooth"

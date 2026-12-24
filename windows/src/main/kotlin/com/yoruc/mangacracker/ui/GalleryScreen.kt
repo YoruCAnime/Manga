@@ -336,7 +336,7 @@ private fun Tile(it: Gallery.Item, onOpen: () -> Unit, onDelete: () -> Unit) {
 
 @Composable
 private fun SmallIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xCC0B1622)).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(Mc.Bg.copy(alpha = 0.80f)).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, label, tint = Color.White, modifier = Modifier.size(17.dp))
     }
 }

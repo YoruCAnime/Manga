@@ -370,7 +370,7 @@ fun AppRoot(open: String?) {
     // Windows: the main tabs sit in a rail on the left (hidden in the reader / player, like the phone's bar)
     Row(Modifier.fillMaxSize().background(Mc.Bg)) {
         if (showBar) {
-            NavigationRail(containerColor = Mc.Card, modifier = Modifier.fillMaxHeight()) {
+            NavigationRail(containerColor = androidx.compose.ui.graphics.Color.Transparent, modifier = Modifier.fillMaxHeight().background(Mc.Card).background(Mc.Wash)) {
                 Spacer(Modifier.height(10.dp))
                 tabs.forEach { t ->
                     NavigationRailItem(
@@ -484,6 +484,6 @@ fun ToastHost(modifier: Modifier = Modifier) {
     }
     androidx.compose.animation.AnimatedVisibility(text != null, modifier.padding(bottom = 28.dp), enter = fadeIn(), exit = fadeOut()) {
         Text(text.orEmpty(), color = Mc.Text, fontSize = 14.sp,
-            modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).background(Color(0xF01C2838)).padding(horizontal = 18.dp, vertical = 10.dp))
+            modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).background(Mc.Card2.copy(alpha = 0.94f)).padding(horizontal = 18.dp, vertical = 10.dp))
     }
 }

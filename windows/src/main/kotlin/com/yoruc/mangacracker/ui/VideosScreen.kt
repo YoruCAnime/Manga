@@ -416,7 +416,7 @@ private fun Badge(text: String, modifier: Modifier, bg: Color = Color(0xCC000000
 @Composable
 fun AllPill(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(
-        modifier.padding(6.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xE60B1622)).clickable(onClick = onClick).padding(start = 7.dp, end = 9.dp, top = 5.dp, bottom = 5.dp),
+        modifier.padding(6.dp).clip(RoundedCornerShape(7.dp)).background(Mc.Bg.copy(alpha = 0.90f)).clickable(onClick = onClick).padding(start = 7.dp, end = 9.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, null, tint = Mc.Blue, modifier = Modifier.size(15.dp))
