@@ -1,5 +1,7 @@
 package com.yoruc.mangacracker.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.border
 import android.annotation.SuppressLint
 import android.webkit.CookieManager
 import android.webkit.WebView
@@ -8,6 +10,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -36,8 +39,12 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -50,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +75,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.yoruc.mangacracker.core.AppUpdate
+import com.yoruc.mangacracker.core.DlState
+import com.yoruc.mangacracker.core.Downloads
+import com.yoruc.mangacracker.core.ExLogin
 import com.yoruc.mangacracker.core.Http
 import com.yoruc.mangacracker.core.LoginKind
 import com.yoruc.mangacracker.core.Repo
@@ -161,7 +172,18 @@ fun MoreScreen(nav: Nav) {
             }
         }
         item { MoreRow(Icons.Rounded.History, "History", "Everything you've read") { nav.history() } }
-        item { MoreRow(Icons.Rounded.Settings, "Settings", "Reader, updates, sources, hidden tags, logins") { nav.settings() } }
+        item { MoreRow(Icons.Rounded.Insights, "Your stats", "Streak, the last 7 days, favourite genres, most read") { nav.stats() } }
+        item { MoreRow(Icons.Rounded.PhotoLibrary, "My GIFs & clips", "Every GIF, snapshot and recording you've made") { nav.gallery() } }
+        item {
+            val q by Downloads.queue.tasks.collectAsState()
+            val t by Downloads.titles.collectAsState()
+            val v by com.yoruc.mangacracker.video.VideoDownloads.videos.collectAsState()
+            val active = q.count { it.state == DlState.QUEUED || it.state == DlState.RUNNING }
+            MoreRow(Icons.Rounded.DownloadForOffline, "Downloads",
+                (if (active > 0) "$active downloading · " else "") + "${t.size} title${if (t.size == 1) "" else "s"}, ${v.size} video${if (v.size == 1) "" else "s"} for offline") { nav.downloads() }
+        }
+        item { MoreRow(Icons.Rounded.Settings, "Settings", "Reader, updates, sources, hidden tags, logins, backup") { nav.settings() } }
+        item { MoreRow(Icons.Rounded.NetworkCheck, "Test sources", "Check that every site still loads") { nav.sourceTest() } }
         item {
             val upd by AppUpdate.state.collectAsState()
             val rel = upd.release
@@ -239,6 +261,30 @@ fun SettingsScreen(nav: Nav) {
         item { SectionHeader("App updates") }
         item { AppUpdateCard() }
 
+        item { SectionHeader("Display") }
+        item {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                Text("Interface size", color = Mc.Text, fontSize = 15.sp)
+                Text("Text, covers and buttons, all bigger or smaller", color = Mc.Text3, fontSize = 12.5.sp)
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0.9f to "Small", 1f to "Normal", 1.15f to "Large", 1.3f to "Extra large").forEach { (v, l) ->
+                        FilterPill(l, kotlin.math.abs(s.uiScale - v) < 0.01f) { Repo.updateSettings { it.copy(uiScale = v) } }
+                    }
+                }
+                SwitchRow("Brighter small text", s.brightText, sub = "Dates, hints and counts in a lighter grey that is easier to read") { v ->
+                    Repo.updateSettings { it.copy(brightText = v) }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("Look", color = Mc.Text, fontSize = 15.sp)
+                Text("The colours of the whole app", color = Mc.Text3, fontSize = 12.5.sp)
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Mc.looks.forEach { l -> LookSwatch(l, s.look == l.id || (l === Mc.looks[0] && Mc.looks.none { it.id == s.look })) { Repo.updateSettings { it.copy(look = l.id) } } }
+                }
+            }
+        }
+
         item { SectionHeader("Library") }
         item {
             Column(Modifier.padding(horizontal = 16.dp)) {
@@ -255,13 +301,55 @@ fun SettingsScreen(nav: Nav) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     (2..5).forEach { n -> FilterPill("$n", s.gridColumns == n) { Repo.updateSettings { it.copy(gridColumns = n) } } }
                 }
+                SwitchRow("Hide titles I've finished", s.hideFinished, sub = "In Browse, Home and search, not in Library or History. Covers show how far you've read.") { v ->
+                    Repo.updateSettings { it.copy(hideFinished = v) }
+                }
+            }
+        }
+
+        item { SectionHeader("Home screen") }
+        item {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                Text("Season effects", color = Mc.Text, fontSize = 15.sp)
+                Text(Seasons.describe(s.homeEffect, s.homeNightSky), color = Mc.Text3, fontSize = 12.sp)
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Seasons.choices.forEach { (id, l) -> FilterPill(l, s.homeEffect == id) { Repo.updateSettings { it.copy(homeEffect = id) } } }
+                }
+                if (s.homeEffect != Seasons.OFF && s.homeEffect != Seasons.STARS) {
+                    SwitchRow("Stars at night", s.homeNightSky, sub = "8 pm to 6 am: twinkling stars, now and then a shooting star") { v ->
+                        Repo.updateSettings { it.copy(homeNightSky = v) }
+                    }
+                }
             }
         }
 
         item { SectionHeader("Reader") }
-        item { Box(Modifier.padding(horizontal = 0.dp)) { ReaderSettings() } }
+        item { Box(Modifier.padding(horizontal = 0.dp)) { ReaderSettings(inReader = false) } }
+        item { SectionHeader("Music") }
+        item { MusicSettings() }
 
-        item { SectionHeader("Sources") }
+        item { SectionHeader("Downloads", action = "Open", onAction = { nav.downloads() }) }
+        item {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                SwitchRow("Wi-Fi only", s.downloadWifiOnly, sub = "Downloads wait for Wi-Fi (no mobile data)") { v ->
+                    Repo.updateSettings { it.copy(downloadWifiOnly = v) }
+                    if (Downloads.queue.hasWaiting()) Downloads.kick(ctx, replace = true)
+                }
+                SwitchRow("Delete chapters after reading", s.deleteAfterReading, sub = "A downloaded chapter goes once you've read it and leave the reader") { v ->
+                    Repo.updateSettings { it.copy(deleteAfterReading = v) }
+                }
+                Text("Video downloads (streams with several sizes)", color = Mc.Text, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(480 to "480p", 720 to "720p", 1080 to "1080p", 0 to "Best").forEach { (h, l) ->
+                        FilterPill(l, s.videoDownloadHeight == h) { Repo.updateSettings { it.copy(videoDownloadHeight = h) } }
+                    }
+                }
+            }
+        }
+
+        item { SectionHeader("Sources", action = "Test all", onAction = { nav.sourceTest() }) }
         items(Sources.all, key = { "src" + it.id }) { src ->
             Box(Modifier.padding(horizontal = 16.dp)) {
                 SwitchRow(src.name, src.id !in s.disabledSources, sub = src.blurb) { on ->
@@ -273,29 +361,25 @@ fun SettingsScreen(nav: Nav) {
         item { SectionHeader("Logins & keys") }
         item {
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                LoginCard(
-                    "ExHentai",
-                    if (WebCookieJar.get("https://exhentai.org", "ipb_member_id") != null || WebCookieJar.get("https://e-hentai.org", "ipb_member_id") != null)
-                        "Signed in" else "Sign in on the E-Hentai forums to use ExHentai",
-                ) {
+                var ex by remember { mutableStateOf(if (ExLogin.signedIn()) "Signed in to E-Hentai" else "Not signed in. A login in your phone's browser doesn't reach the app: sign in here.") }
+                LaunchedEffect(Unit) { if (ExLogin.signedIn()) ex = ExLogin.check().text }
+                LoginCard("ExHentai", ex) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { nav.web("https://forums.e-hentai.org/index.php?act=Login&CODE=00") }, colors = ButtonDefaults.buttonColors(containerColor = Mc.Blue, contentColor = Mc.Bg)) { Text("Sign in") }
-                        Button(onClick = {
-                            CookieManager.getInstance().apply {
-                                listOf("https://e-hentai.org", "https://exhentai.org", "https://forums.e-hentai.org").forEach { u ->
-                                    getCookie(u)?.split(";")?.forEach { c -> setCookie(u, c.substringBefore("=").trim() + "=; Max-Age=0; Path=/") }
-                                }
-                                flush()
-                            }
-                            Repo.updateSettings { it.copy(useExHentai = false) }
-                        }, colors = ButtonDefaults.buttonColors(containerColor = Mc.Card2, contentColor = Mc.Text)) { Text("Sign out") }
+                        Button(onClick = { nav.exLogin() }, colors = ButtonDefaults.buttonColors(containerColor = Mc.Blue, contentColor = Mc.Bg)) {
+                            Text(if (ExLogin.signedIn()) "Sign-in & check" else "Sign in")
+                        }
+                        if (ExLogin.signedIn()) Button(onClick = { ExLogin.signOut(); ex = "Signed out" },
+                            colors = ButtonDefaults.buttonColors(containerColor = Mc.Card2, contentColor = Mc.Text)) { Text("Sign out") }
                     }
-                    SwitchRow("Use ExHentai instead of E-Hentai", s.useExHentai) { v -> Repo.updateSettings { it.copy(useExHentai = v) } }
+                    SwitchRow("Use ExHentai instead of E-Hentai", s.useExHentai) { v ->
+                        if (v && !ExLogin.signedIn()) nav.exLogin() else Repo.updateSettings { it.copy(useExHentai = v) }
+                    }
                 }
                 LoginCard("Danbooru (optional)", "Your login name and API key lift the 2-tag search limit") {
                     KeyField("Login", s.danbooruUser) { v -> Repo.updateSettings { it.copy(danbooruUser = v.trim()) } }
                     KeyField("API key", s.danbooruKey) { v -> Repo.updateSettings { it.copy(danbooruKey = v.trim()) } }
                 }
+                IwaraLoginCard(s.iwaraUser, s.iwaraToken.isNotBlank())
             }
         }
 
@@ -305,6 +389,15 @@ fun SettingsScreen(nav: Nav) {
                 Text("Titles with these tags never show up. Titles involving minors are always hidden.", color = Mc.Text3, fontSize = 12.5.sp)
                 SwitchRow("Hide AI-generated", s.hideAi, sub = "Manga and pictures (not videos) whose title says \"AI generated\" (or [AI]) or that have an AI tag") { v ->
                     Repo.updateSettings { it.copy(hideAi = v) }
+                }
+                SwitchRow("Hide futanari", s.hideFuta, sub = "Manga, pictures and videos with a futanari / dickgirl tag or \"futanari\" in the title") { v ->
+                    Repo.updateSettings { it.copy(hideFuta = v) }
+                }
+                SwitchRow("Hide furry", s.hideFurry, sub = "Manga, pictures and videos with a furry / anthro tag or \"furry\" in the title (not animal ears)") { v ->
+                    Repo.updateSettings { it.copy(hideFurry = v) }
+                }
+                SwitchRow("Hide teen", s.hideTeen, sub = "Manga, pictures and videos with a teen tag (like HentaiHaven's Teen) or \"teen\" in the title. Loli / shota stay hidden always") { v ->
+                    Repo.updateSettings { it.copy(hideTeen = v) }
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -326,6 +419,9 @@ fun SettingsScreen(nav: Nav) {
                 }
             }
         }
+        item { SectionHeader("Backup & restore") }
+        item { BackupCard() }
+
         item { SectionHeader("Storage") }
         item {
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -344,6 +440,42 @@ private fun LoginCard(title: String, sub: String, content: @Composable () -> Uni
         Text(title, color = Mc.Text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
         Text(sub, color = Mc.Text3, fontSize = 12.5.sp)
         content()
+    }
+}
+
+@Composable
+private fun IwaraLoginCard(user: String, signedIn: Boolean) {
+    val scope = rememberCoroutineScope()
+    var email by remember { mutableStateOf("") }
+    var pass by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
+    val colors = TextFieldDefaults.colors(focusedContainerColor = Mc.Card2, unfocusedContainerColor = Mc.Card2, focusedIndicatorColor = Mc.Card, unfocusedIndicatorColor = Mc.Card)
+    LoginCard(
+        "Iwara (optional)",
+        if (signedIn) "Signed in as $user" else "Sign in with your own Iwara account. Your password goes to Iwara once and is not kept.",
+    ) {
+        if (signedIn) {
+            Button(onClick = { com.yoruc.mangacracker.video.IwaraLogin.signOut(); note = "Signed out" },
+                colors = ButtonDefaults.buttonColors(containerColor = Mc.Card2, contentColor = Mc.Text)) { Text("Sign out") }
+        } else {
+            TextField(email, { email = it }, singleLine = true, label = { Text("E-mail") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), colors = colors)
+            TextField(pass, { pass = it }, singleLine = true, label = { Text("Password") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), colors = colors,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+            Button(
+                enabled = !busy,
+                onClick = {
+                    busy = true; note = "Signing in…"
+                    scope.launch {
+                        val r = com.yoruc.mangacracker.video.IwaraLogin.signIn(email, pass)
+                        busy = false; pass = ""
+                        note = r.ifEmpty { "Signed in" }
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Mc.Blue, contentColor = Mc.Bg),
+            ) { Text("Sign in") }
+        }
+        if (note.isNotEmpty()) Text(note, color = Mc.Text2, fontSize = 12.5.sp)
     }
 }
 
@@ -386,7 +518,7 @@ fun WebScreen(nav: Nav, url: String) {
                             loading = false; title = view.title ?: u
                             WebCookieJar.flush()
                             // after signing in on the forums, carry the login over to ExHentai
-                            if (u.contains("e-hentai.org")) copyEhLogin()
+                            if (u.contains("e-hentai.org")) ExLogin.carryOver()
                         }
                         override fun onPageStarted(view: WebView, u: String, favicon: android.graphics.Bitmap?) { loading = true }
                     }
@@ -398,12 +530,20 @@ fun WebScreen(nav: Nav, url: String) {
     }
 }
 
-private fun copyEhLogin() {
-    val id = WebCookieJar.get("https://e-hentai.org", "ipb_member_id") ?: WebCookieJar.get("https://forums.e-hentai.org", "ipb_member_id") ?: return
-    val hash = WebCookieJar.get("https://e-hentai.org", "ipb_pass_hash") ?: WebCookieJar.get("https://forums.e-hentai.org", "ipb_pass_hash") ?: return
-    WebCookieJar.set("https://exhentai.org", "ipb_member_id", id, ".exhentai.org")
-    WebCookieJar.set("https://exhentai.org", "ipb_pass_hash", hash, ".exhentai.org")
-    WebCookieJar.set("https://e-hentai.org", "ipb_member_id", id, ".e-hentai.org")
-    WebCookieJar.set("https://e-hentai.org", "ipb_pass_hash", hash, ".e-hentai.org")
-    WebCookieJar.flush()
+/** One look to pick in Settings > Display: its colours as a small card. */
+@Composable
+private fun LookSwatch(l: com.yoruc.mangacracker.ui.theme.Look, picked: Boolean, onClick: () -> Unit) {
+    val accent = androidx.compose.ui.graphics.Color(l.accent); val second = androidx.compose.ui.graphics.Color(l.second)
+    Column(
+        Modifier.clip(RoundedCornerShape(12.dp)).background(androidx.compose.ui.graphics.Color(l.bg))
+            .border(2.dp, if (picked) accent else androidx.compose.ui.graphics.Color(l.line), RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick).padding(10.dp).width(118.dp),
+    ) {
+        Box(Modifier.fillMaxWidth().height(34.dp).clip(RoundedCornerShape(8.dp)).background(androidx.compose.ui.graphics.Color(l.card))) {
+            Box(Modifier.padding(6.dp).height(8.dp).width(54.dp).clip(RoundedCornerShape(50)).background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(accent, second))))
+            Box(Modifier.padding(start = 6.dp, top = 20.dp).height(6.dp).width(84.dp).clip(RoundedCornerShape(50)).background(androidx.compose.ui.graphics.Color(l.card2)))
+        }
+        Spacer(Modifier.height(6.dp))
+        Text((if (picked) "\u2713 " else "") + l.name, color = if (picked) accent else androidx.compose.ui.graphics.Color(l.text2), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
 }

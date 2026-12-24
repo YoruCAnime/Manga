@@ -22,6 +22,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -40,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,6 +53,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yoruc.mangacracker.core.HistoryEntry
 import com.yoruc.mangacracker.core.MangaRef
+import com.yoruc.mangacracker.core.ReadMarks
 import com.yoruc.mangacracker.core.Recommender
 import com.yoruc.mangacracker.core.Repo
 import com.yoruc.mangacracker.core.Safety
@@ -72,7 +76,6 @@ class HomeVM : ViewModel() {
 
     init {
         loadRecs(false)
-        Sources.enabled().forEach { loadRow(it) }
         // a gentle check for new chapters when the app opens (at most every 2 hours)
         if (System.currentTimeMillis() - Repo.settings.value.lastLibraryCheck > 2 * 3600_000L && Repo.library.value.isNotEmpty()) {
             viewModelScope.launch { runCatching { UpdateWorker.checkLibrary() } }
@@ -83,11 +86,53 @@ class HomeVM : ViewModel() {
         recsLoading = true
         viewModelScope.launch {
             recs = runCatching { Recommender.load(force) }.getOrDefault(recs)
+            genres = runCatching { Recommender.genres() }.getOrDefault(genres)
+            if (genre == null) recsLoading = false
+        }
+    }
+
+    /** Home's genre chips: null = the mixed "For you" row, else that genre's titles from the sources you use. */
+    var genre by mutableStateOf<String?>(null); private set
+    var genreItems by mutableStateOf<List<MangaRef>>(emptyList()); private set
+    var genres by mutableStateOf(runCatching { Recommender.genres() }.getOrDefault(emptyList())); private set
+    private var genreTurn = 0
+    private var genreJob: kotlinx.coroutines.Job? = null
+
+    fun pickGenre(g: String?) {
+        genre = g?.trim()?.lowercase()?.ifEmpty { null }; genreItems = emptyList(); genreTurn = 0
+        loadGenre()
+    }
+
+    private fun loadGenre() {
+        genreJob?.cancel()
+        val g = genre ?: run { recsLoading = false; return }
+        recsLoading = true
+        genreJob = viewModelScope.launch {
+            val got = runCatching { Recommender.forGenre(g, genreTurn) }.getOrDefault(emptyList())
+            // a Refresh that found nothing keeps the row it had
+            if (got.isNotEmpty() || genreItems.isEmpty()) genreItems = got
             recsLoading = false
         }
     }
 
+    /** The row's Refresh button: other titles of what is shown (the mixed row or the picked genre). */
+    fun refreshRecs() { if (genre == null) loadRecs(true) else { genreTurn++; loadGenre() } }
+
+    /** Pinned genres stay first among the chips and lead the mixed row. */
+    fun pin(g: String, on: Boolean) {
+        val n = g.trim().lowercase()
+        if (n.length < 2 || Safety.isMinorTag(n)) return
+        Repo.updateSettings { s -> s.copy(favTags = if (on) (listOf(n) + s.favTags).distinct().take(12) else s.favTags - n) }
+        genres = runCatching { Recommender.genres() }.getOrDefault(genres)
+    }
+
+    private val asked = HashSet<String>()
+
+    /** A source's row loads when it first scrolls into view (not every site at once when the app opens). */
+    fun showRow(src: Source) { if (asked.add(src.id)) loadRow(src) }
+
     fun loadRow(src: Source) {
+        asked.add(src.id)
         rowErrors.remove(src.id)
         viewModelScope.launch {
             val r = withContext(Dispatchers.IO) { runCatching { src.popular(1).items } }
@@ -100,7 +145,10 @@ class HomeVM : ViewModel() {
         viewModelScope.launch {
             runCatching { UpdateWorker.checkLibrary() }
             loadRecs(true)
-            Sources.enabled().forEach { loadRow(it) }
+            // the rows already on the page; the others load fresh when they come into view
+            val seen = asked.toSet()
+            rows.keys.filter { it !in seen }.forEach { rows.remove(it) }
+            Sources.enabled().filter { it.id in seen }.forEach { loadRow(it) }
             refreshing = false
         }
     }
@@ -115,7 +163,6 @@ fun HomeScreen(nav: Nav) {
     val library by Repo.library.collectAsState()
     val settings by Repo.settings.collectAsState()
     val continueList = remember(history) { history.values.sortedByDescending { it.time }.take(15) }
-
     PullToRefreshBox(isRefreshing = vm.refreshing, onRefresh = { vm.refresh() }, modifier = Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
@@ -128,6 +175,10 @@ fun HomeScreen(nav: Nav) {
                         Text("MangaCracker", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Mc.Text)
                         Text(greeting(), color = Mc.Text3, fontSize = 13.sp)
                     }
+                    // new chapters, recommendations and the rows below, again
+                    if (vm.refreshing) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        androidx.compose.material3.CircularProgressIndicator(color = Mc.Blue, strokeWidth = 2.5.dp, modifier = Modifier.size(20.dp))
+                    } else IconButton(onClick = { vm.refresh() }) { Icon(Icons.Rounded.Refresh, "Refresh", tint = Mc.Text2) }
                     IconButton(onClick = { nav.globalSearch() }) { Icon(Icons.Rounded.Search, "Search everywhere", tint = Mc.Text2) }
                 }
             }
@@ -137,7 +188,7 @@ fun HomeScreen(nav: Nav) {
                 item { SectionHeader("Continue reading", action = "History", onAction = { nav.history() }) }
                 item {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(continueList, key = { it.ref.key }) { h -> ContinueCard(h) { nav.reader(h.ref, h.chapter) } }
+                        items(continueList, key = { it.ref.key }) { h -> ContinueCard(h, onChapters = { nav.details(h.ref) }) { nav.reader(h.ref, h.chapter) } }
                     }
                 }
             }
@@ -158,11 +209,16 @@ fun HomeScreen(nav: Nav) {
             }
 
             // ---- Recommended ----
-            item { SectionHeader("Recommended for you", action = "Refresh", onAction = { vm.loadRecs(true) }) }
+            item { SectionHeader("Recommended for you", action = if (vm.recsLoading) "Finding…" else "↻ Refresh", onAction = { if (!vm.recsLoading) vm.refreshRecs() }) }
+            item { GenreChips(vm) }
             item {
-                if (vm.recs.isEmpty() && vm.recsLoading) ShimmerRow()
-                else if (vm.recs.isEmpty()) HintCard("Read or favourite a few titles and recommendations will follow your taste.")
-                else CardRow(vm.recs, nav, showSource = true)
+                val list = if (vm.genre == null) vm.recs else vm.genreItems
+                if (list.isEmpty() && vm.recsLoading) ShimmerRow()
+                else if (list.isEmpty()) HintCard(
+                    if (vm.genre == null) "Read or favourite a few titles and recommendations will follow your taste."
+                    else "Nothing new for \"${vm.genre}\" on the sources you read. Try another genre."
+                )
+                else CardRow(list, nav, showSource = true)
             }
 
             // ---- Popular per source ----
@@ -171,6 +227,7 @@ fun HomeScreen(nav: Nav) {
                     Column {
                         SectionHeader("Popular on ${src.name}", action = "More", onAction = { nav.browse(src.id) })
                         val list = vm.rows[src.id]
+                        androidx.compose.runtime.LaunchedEffect(src.id) { vm.showRow(src) }
                         when {
                             list != null -> CardRow(list, nav, ratio = src.coverRatio.coerceAtLeast(0.66f))
                             vm.rowErrors[src.id] == true -> Text(
@@ -184,7 +241,63 @@ fun HomeScreen(nav: Nav) {
             }
             if (settings.disabledSources.isNotEmpty()) item { Spacer(Modifier.height(8.dp)) }
         }
+        // petals / leaves / snow / fireflies and night stars drifting over Home (Settings › Home screen)
+        SeasonLayer(Modifier.fillMaxSize())
     }
+}
+
+/** "For you", the genres you read most (pinned ones first, ★) and a box to add one of your own. */
+@Composable
+private fun GenreChips(vm: HomeVM) {
+    val settings by Repo.settings.collectAsState()
+    var adding by remember { mutableStateOf(false) }
+    var text by remember { mutableStateOf("") }
+    fun add() {
+        val g = text.trim().lowercase()
+        if (g.length >= 2) { vm.pin(g, true); vm.pickGenre(g) }
+        text = ""; adding = false
+    }
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 10.dp),
+    ) {
+        item(key = "-all") { GenrePill("For you", selected = vm.genre == null) { vm.pickGenre(null) } }
+        items(vm.genres, key = { it }) { g ->
+            GenrePill((if (g in settings.favTags) "★ " else "") + g.replaceFirstChar { it.uppercase() }, selected = vm.genre == g) { vm.pickGenre(g) }
+        }
+        vm.genre?.let { g ->
+            item(key = "-pin") {
+                val on = g in settings.favTags
+                ChipButton(if (on) "Unpin" else "★ Pin this genre") { vm.pin(g, !on) }
+            }
+        }
+        item(key = "-add") {
+            if (!adding) ChipButton("+ Add a genre") { adding = true }
+            else Row(verticalAlignment = Alignment.CenterVertically) {
+                val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                androidx.compose.foundation.text.BasicTextField(
+                    text, { text = it.take(30) }, singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = Mc.Text, fontSize = 13.sp),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(Mc.Blue),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }),
+                    modifier = Modifier.width(150.dp).clip(RoundedCornerShape(50)).background(Mc.Card2).padding(horizontal = 12.dp, vertical = 6.dp)
+                        .focusRequester(focus),
+                )
+                Spacer(Modifier.width(6.dp))
+                ChipButton("Add") { add() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChipButton(label: String, onClick: () -> Unit) {
+    Text(
+        label, color = Mc.Text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(Mc.Card2).clickable(onClick = onClick).padding(horizontal = 11.dp, vertical = 5.dp),
+    )
 }
 
 private fun greeting(): String {
@@ -195,8 +308,12 @@ private fun greeting(): String {
 @Composable
 fun CardRow(list: List<MangaRef>, nav: Nav, ratio: Float = 0.70f, showSource: Boolean = false) {
     val lib by Repo.library.collectAsState()
+    val settings by Repo.settings.collectAsState()
+    val marks by ReadMarks.state.collectAsState()
+    // Settings › "Hide titles I've finished" (discovery rows only: Library and History use their own lists)
+    val shown = remember(list, marks, settings.hideFinished) { if (settings.hideFinished) ReadMarks.dropFinished(list, marks) { it.key } else list }
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(list, key = { it.key }) { r ->
+        items(shown, key = { it.key }) { r ->
             MangaCard(r, Modifier.width(112.dp), ratio = ratio, inLibrary = r.key in lib, showSource = showSource) { nav.details(r) }
         }
     }
@@ -218,16 +335,22 @@ fun HintCard(text: String) {
 }
 
 @Composable
-private fun ContinueCard(h: HistoryEntry, onClick: () -> Unit) {
+private fun ContinueCard(h: HistoryEntry, onChapters: () -> Unit, onClick: () -> Unit) {
     val pct = h.state.percent
     Row(
         Modifier.width(290.dp).height(104.dp).clip(RoundedCornerShape(8.dp)).background(Mc.Card).clickable(onClick = onClick)
     ) {
-        Cover(h.ref.cover, Modifier.width(72.dp).fillMaxSize())
-        Column(Modifier.weight(1f).padding(12.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Column {
-                Text(h.ref.title, color = Mc.Text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp)
-                Text(h.chapter.name, color = Mc.Text3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // the cover and the list button open the title page (every chapter); the rest of the card reads on
+        Box(Modifier.width(72.dp).fillMaxSize().clickable(onClick = onChapters)) { Cover(h.ref.cover, Modifier.fillMaxSize()) }
+        Column(Modifier.weight(1f).padding(start = 12.dp, top = 10.dp, end = 8.dp, bottom = 12.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Row(verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f)) {
+                    Text(h.ref.title, color = Mc.Text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp)
+                    Text(h.chapter.name, color = Mc.Text3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (Sources.byId(h.ref.source)?.hasChapters != false) Box(
+                    Modifier.padding(start = 6.dp).size(30.dp).clip(RoundedCornerShape(7.dp)).background(Mc.Card2).clickable(onClick = onChapters), contentAlignment = Alignment.Center,
+                ) { Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, "All chapters", tint = Mc.Blue, modifier = Modifier.size(18.dp)) }
             }
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
