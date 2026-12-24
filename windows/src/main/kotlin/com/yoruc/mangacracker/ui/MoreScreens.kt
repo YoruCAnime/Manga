@@ -1,5 +1,8 @@
 package com.yoruc.mangacracker.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.border
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -267,6 +270,13 @@ fun SettingsScreen(nav: Nav) {
                 SwitchRow("Brighter small text", s.brightText, sub = "Dates, hints and counts in a lighter grey that is easier to read") { v ->
                     Repo.updateSettings { it.copy(brightText = v) }
                 }
+                Spacer(Modifier.height(10.dp))
+                Text("Look", color = Mc.Text, fontSize = 15.sp)
+                Text("The colours of the whole app", color = Mc.Text3, fontSize = 12.5.sp)
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Mc.looks.forEach { l -> LookSwatch(l, s.look == l.id || (l === Mc.looks[0] && Mc.looks.none { it.id == s.look })) { Repo.updateSettings { it.copy(look = l.id) } } }
+                }
             }
         }
 
@@ -524,5 +534,23 @@ private fun FolderRow(label: String, value: String, default: String, onChange: (
             if (value.isNotBlank()) Button(onClick = { onChange("") },
                 colors = ButtonDefaults.buttonColors(containerColor = Mc.Card2, contentColor = Mc.Text)) { Text("Default") }
         }
+    }
+}
+
+/** One look to pick in Settings > Display: its colours as a small card. */
+@Composable
+private fun LookSwatch(l: com.yoruc.mangacracker.ui.theme.Look, picked: Boolean, onClick: () -> Unit) {
+    val accent = androidx.compose.ui.graphics.Color(l.accent); val second = androidx.compose.ui.graphics.Color(l.second)
+    Column(
+        Modifier.clip(RoundedCornerShape(12.dp)).background(androidx.compose.ui.graphics.Color(l.bg))
+            .border(2.dp, if (picked) accent else androidx.compose.ui.graphics.Color(l.line), RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick).padding(10.dp).width(118.dp),
+    ) {
+        Box(Modifier.fillMaxWidth().height(34.dp).clip(RoundedCornerShape(8.dp)).background(androidx.compose.ui.graphics.Color(l.card))) {
+            Box(Modifier.padding(6.dp).height(8.dp).width(54.dp).clip(RoundedCornerShape(50)).background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(accent, second))))
+            Box(Modifier.padding(start = 6.dp, top = 20.dp).height(6.dp).width(84.dp).clip(RoundedCornerShape(50)).background(androidx.compose.ui.graphics.Color(l.card2)))
+        }
+        Spacer(Modifier.height(6.dp))
+        Text((if (picked) "\u2713 " else "") + l.name, color = if (picked) accent else androidx.compose.ui.graphics.Color(l.text2), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }

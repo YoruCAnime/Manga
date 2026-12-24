@@ -318,6 +318,7 @@ fun PlayerScreen(nav: Nav, key: String) {
         Desktop.toast(if (looping) "Loop on: this video plays again from the start when it ends" else "Loop off")
     }
     fun togglePause() { player?.cmd("cycle", "pause") }
+    val pauseKey = remember { HeldKey() }
     /** The app's own volume / mute, kept for every video and the next start of the app. */
     fun keepVolume() = Repo.updateSettings { it.copy(videoVolume = volume, videoMuted = muted) }
     fun setVol(v: Float, save: Boolean = true) {
@@ -438,9 +439,10 @@ fun PlayerScreen(nav: Nav, key: String) {
     Column(
         Modifier.fillMaxSize().background(Color.Black).focusRequester(keys).focusable()
             .onPreviewKeyEvent { e ->
+                // play / pause: once a press, however long the key stays down, and its release clicks no button
+                if (gifAt == null && (e.key == Key.Spacebar || e.key == Key.K)) { if (pauseKey.press(e)) togglePause(); return@onPreviewKeyEvent true }
                 if (e.type != KeyEventType.KeyDown || gifAt != null) return@onPreviewKeyEvent false
                 when (e.key) {
-                    Key.Spacebar, Key.K -> togglePause()
                     // 1 s back / forward without pausing; [ ] one frame back / forward (that pauses)
                     Key.DirectionLeft -> seekBy(-1.0)
                     Key.DirectionRight -> seekBy(1.0)
@@ -490,7 +492,7 @@ fun PlayerScreen(nav: Nav, key: String) {
             SwingPanel(background = Color.Black, factory = { canvas }, modifier = Modifier.fillMaxSize())
             when {
                 vm.error != null -> Text(vm.error?.message ?: "This video can't be played", color = Mc.Orange,
-                    modifier = Modifier.align(Alignment.Center).background(Color(0xCC0B1622)).padding(16.dp))
+                    modifier = Modifier.align(Alignment.Center).background(Mc.Bg.copy(alpha = 0.80f)).padding(16.dp))
                 vm.details == null -> CircularProgressIndicator(color = Mc.Blue, modifier = Modifier.align(Alignment.Center))
             }
         }

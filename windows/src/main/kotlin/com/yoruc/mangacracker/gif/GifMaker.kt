@@ -33,7 +33,9 @@ data class GifOptions(val speed: Float = 1f, val pingPong: Boolean = false, val 
     /** Perfect loop: ends where the motion comes back to the start (see [Loop]); not with ping-pong. */
     val loop: Boolean = false,
     /** With ping-pong: the motion eases out into each turn and back in (no hard bounce at either end). */
-    val smoothTurn: Boolean = false)
+    val smoothTurn: Boolean = false,
+    /** With the perfect loop: the first frames are redrawn so the wrap has no small jump (see [LoopFrames]). */
+    val smoothLoop: Boolean = false)
 
 /** Frame-rate choices, 0 = auto (GIF delays are in 1/100 s, so 50 is the most a GIF can really play). */
 val GIF_FPS = listOf(0, 24, 30, 50)
@@ -116,9 +118,11 @@ interface InBetweens {
  */
 class GifMaker(frames: FrameSource, private val opts: GifOptions) {
     /** The frames, made to loop when [GifOptions.loop] is on (the last one is then the wrap target, never shown). */
-    private val src: FrameSource = if (opts.loop && !opts.pingPong) Loop.find(frames)?.let { LoopFrames(frames, it) } ?: frames else frames
+    private val src: FrameSource = if (opts.loop && !opts.pingPong) Loop.find(frames)?.let { LoopFrames(frames, it, opts.smoothLoop) } ?: frames else frames
     /** The seam the perfect loop uses (null: off, or too few frames). */
     val loopFound: Loop.Found? get() = (src as? LoopFrames)?.loop
+    /** Perfect loop + smooth: how many frames were redrawn to join the end to the start. */
+    val loopJoined: Int get() = (src as? LoopFrames)?.joined ?: 0
     var progress: (String, Float) -> Unit = { _, _ -> }
     /** Where each try's GIF is written (the temp folder: the app's cache on the phone). */
     var workDir: java.io.File? = null

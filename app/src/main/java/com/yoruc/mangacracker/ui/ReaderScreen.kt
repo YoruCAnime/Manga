@@ -546,7 +546,7 @@ fun ReaderScreen(nav: Nav, key: String, chapterId: String, openGrid: Boolean = f
 
         // always there: back to the title's chapters without opening the bar first
         if (!overlay) Box(
-            Modifier.align(Alignment.TopStart).statusBarsPadding().padding(10.dp).size(40.dp).clip(RoundedCornerShape(50)).background(Color(0xB30B1622)).clickable { nav.back() },
+            Modifier.align(Alignment.TopStart).statusBarsPadding().padding(10.dp).size(40.dp).clip(RoundedCornerShape(50)).background(Mc.Bg.copy(alpha = 0.70f)).clickable { nav.back() },
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back to the chapters", tint = Color.White, modifier = Modifier.size(22.dp)) }
 
@@ -557,7 +557,7 @@ fun ReaderScreen(nav: Nav, key: String, chapterId: String, openGrid: Boolean = f
             val pct = ((cur.second + 1) * 100 / cur.first.total.coerceAtLeast(1))
             Row(
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp)
-                    .clip(RoundedCornerShape(50)).background(Color(0xE60B1622)).padding(horizontal = 5.dp, vertical = 3.dp),
+                    .clip(RoundedCornerShape(50)).background(Mc.Bg.copy(alpha = 0.90f)).padding(horizontal = 5.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ChapterJump("‹ Prev", prev != null) { prev?.let { nav.back(); nav.reader(ref, it) } }
@@ -572,7 +572,7 @@ fun ReaderScreen(nav: Nav, key: String, chapterId: String, openGrid: Boolean = f
         if (auto && !overlay) {
             Row(
                 Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 10.dp, bottom = 34.dp)
-                    .clip(RoundedCornerShape(50)).background(Color(0xD90B1622)),
+                    .clip(RoundedCornerShape(50)).background(Mc.Bg.copy(alpha = 0.85f)),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val sp = settings.autoScrollSpeed
@@ -590,7 +590,7 @@ fun ReaderScreen(nav: Nav, key: String, chapterId: String, openGrid: Boolean = f
         // ---- overlay ----
         AnimatedVisibility(overlay, enter = fadeIn() + slideInVertically { -it }, exit = fadeOut() + slideOutVertically { -it }, modifier = Modifier.align(Alignment.TopCenter)) {
             Row(
-                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xF00B1622), Color(0xC00B1622))))
+                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Mc.Bg.copy(alpha = 0.94f), Mc.Bg.copy(alpha = 0.75f))))
                     .windowInsetsPadding(WindowInsets.statusBars).padding(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -625,7 +625,7 @@ fun ReaderScreen(nav: Nav, key: String, chapterId: String, openGrid: Boolean = f
         }
         AnimatedVisibility(overlay, enter = fadeIn() + slideInVertically { it }, exit = fadeOut() + slideOutVertically { it }, modifier = Modifier.align(Alignment.BottomCenter)) {
             Column(
-                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xC00B1622), Color(0xF00B1622))))
+                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Mc.Bg.copy(alpha = 0.75f), Mc.Bg.copy(alpha = 0.94f))))
                     .navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
                 // auto-scroll: start / stop, speed can change while it runs
@@ -675,7 +675,7 @@ fun ReaderScreen(nav: Nav, key: String, chapterId: String, openGrid: Boolean = f
             }
         }
         savingAll?.let {
-            Text(it, color = Color.White, modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(10.dp)).background(Color(0xCC0B1622)).padding(16.dp))
+            Text(it, color = Color.White, modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(10.dp)).background(Mc.Bg.copy(alpha = 0.80f)).padding(16.dp))
         }
 
         // ---- every page as a grid: jump to one, or pick several to save ----

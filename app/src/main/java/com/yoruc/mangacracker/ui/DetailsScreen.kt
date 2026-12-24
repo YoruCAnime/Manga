@@ -201,7 +201,7 @@ fun DetailsScreen(nav: Nav, key: String) {
                     Modifier.fillMaxSize().graphicsLayer { alpha = 0.55f }
                         .then(if (Build.VERSION.SDK_INT >= 31) Modifier.blur(18.dp) else Modifier)
                 )
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x660B1622), Mc.Bg))))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Mc.Bg.copy(alpha = 0.40f), Mc.Bg))))
               }
                 Row(Modifier.windowInsetsPadding(WindowInsets.statusBars).fillMaxWidth().padding(4.dp)) {
                     RoundIcon({ nav.back() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White) }

@@ -106,7 +106,7 @@ fun VideoSeriesScreen(nav: Nav, key: String) {
             // banner: the series' cover under a fade, name and counts on top
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 8f)) {
                 VideoCover(items?.firstOrNull { it.cover.isNotEmpty() } ?: ref, Modifier.fillMaxSize())
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x990B1622), Color(0x330B1622), Mc.Bg))))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Mc.Bg.copy(alpha = 0.60f), Mc.Bg.copy(alpha = 0.20f), Mc.Bg))))
                 IconButton(onClick = { nav.back() }, modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars)) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White)
                 }

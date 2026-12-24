@@ -304,7 +304,7 @@ fun FilterPill(label: String, selected: Boolean, onClick: () -> Unit) {
     Text(
         label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
         color = if (selected) Mc.Bg else Mc.Text2,
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (selected) Mc.Blue else Mc.Card)
+        modifier = Modifier.clip(RoundedCornerShape(50)).then(if (selected) Modifier.background(Mc.Glow) else Modifier.background(Mc.Card))
             .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp)
     )
 }
