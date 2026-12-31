@@ -320,6 +320,7 @@ fun ReaderScreen(nav: Nav, key: String, chapterId: String, openGrid: Boolean = f
     val src = Sources.byId(ref.source) ?: return
     val vm: ReaderVM = viewModel(key = "reader-$key-$chapterId") { ReaderVM(src, ref, chapterId) }
     val settings by Repo.settings.collectAsState()
+    val incognito by Repo.incognito.collectAsState()
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
@@ -459,7 +460,7 @@ fun ReaderScreen(nav: Nav, key: String, chapterId: String, openGrid: Boolean = f
                 loader.enqueue(ImageRequest.Builder(coil3.PlatformContext.INSTANCE).data(Downloads.model(u)).size(coil3.size.Size(32, 32))
                     .memoryCachePolicy(coil3.request.CachePolicy.DISABLED).build())
             }
-            if (settings.readerAutoNext && last >= rs.size - 4) {
+            if (settings.readerAutoNext && last >= rs.size - 10) {
                 (vm.items.lastOrNull() as? ReaderItem.Footer)?.let { vm.loadNext(it.chapter) }
             }
         }
@@ -652,7 +653,7 @@ fun ReaderScreen(nav: Nav, key: String, chapterId: String, openGrid: Boolean = f
             ) {
                 ChapterJump("‹ Previous chapter", prev != null) { goChapter(next = false) }
                 if (settings.showReaderPageNumber)
-                    Text("${cur.second + 1} / ${cur.first.total} · $pct%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    Text("${cur.second + 1} / ${cur.first.total} · $pct%" + (if (incognito) " · Incognito" else ""), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 10.dp))
                 ChapterJump("Next chapter ›", next != null) { goChapter(next = true) }
             }
@@ -1033,6 +1034,8 @@ fun ReaderSettings() {
         if (s.readerTwoPage) SwitchRow("Right to left", s.readerRtl, sub = "Japanese order: the first page on the right") { v -> Repo.updateSettings { it.copy(readerRtl = v) } }
         SwitchRow("Flow straight into the next chapter", s.readerAutoNext) { v -> Repo.updateSettings { it.copy(readerAutoNext = v) } }
         SwitchRow("Show page number", s.showReaderPageNumber) { v -> Repo.updateSettings { it.copy(showReaderPageNumber = v) } }
+        val incognito by Repo.incognito.collectAsState()
+        SwitchRow("Incognito", incognito, sub = "Nothing you read is written down; off again when the app restarts") { v -> Repo.incognito.value = v }
         SwitchRow("Keep the screen on", s.keepScreenOn) { v -> Repo.updateSettings { it.copy(keepScreenOn = v) } }
         Text("Pinch or double-tap to zoom · long-press a page to save it", color = Mc.Text3, fontSize = 12.sp, modifier = Modifier.padding(vertical = 14.dp))
     }

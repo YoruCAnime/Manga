@@ -176,6 +176,13 @@ fun PlayerScreen(nav: Nav, key: String) {
     var looping by remember { mutableStateOf(false) }
     var loadedKey by remember { mutableStateOf<String?>(null) }
     var scrubbing by remember { mutableStateOf(false) }
+    /**
+     * A site that refuses or drops the connection a jump needs makes mpv say "the end" (it lands on the last second,
+     * paused). [0] = where the viewer really is (the clock while it plays, a jump's target), [1] = false ends in a
+     * row, [2] = when the last one was (ms), [3] = 1 if the viewer had paused, [4] = ticks without a file open, [5] = ticks the clock
+     * has been somewhere else (a loop's new round: taken over after 2 s).
+     */
+    val jump = remember { DoubleArray(6) }
     var fav by remember(vm.ref?.key) { mutableStateOf(vm.ref?.let { VideoRepo.isFav(it.key) } ?: false) }
     /** the stream's own sizes (HLS variants), tallest first; empty = one size (MP4) */
     var heights by remember { mutableStateOf<List<Int>>(emptyList()) }
@@ -239,7 +246,7 @@ fun PlayerScreen(nav: Nav, key: String) {
         val s = d.stream
         StreamProxy.maxHeight = if (quality > 0) quality else 0
         val local = s.url.startsWith("file:")
-        val url = if (local) File(java.net.URI(s.url)).path else StreamProxy.url(d.ref.source, s.url)
+        val url = if (local) File(java.net.URI(s.url)).path else StreamProxy.url(d.ref.source, s.url, single = s.kind != "hls" && !s.url.substringBefore('?').endsWith(".m3u8"))
         val start = at ?: VideoRepo.state(d.ref.key)?.let { w -> if (w.durationMs > 0 && w.positionMs < w.durationMs - 15_000) w.positionMs / 1000.0 else 0.0 } ?: 0.0
         p.set("hls-bitrate", "max")
         p.set("volume", (volume * 100).toInt().toString())
@@ -254,6 +261,8 @@ fun PlayerScreen(nav: Nav, key: String) {
         p.load(url, start)
         // the new file's clock starts from nothing (the old one's position / length must not be saved for it)
         pos = start; dur = 0.0; cached = 0.0
+        jump[0] = start; jump[4] = 0.0
+        if (at == null) { jump[1] = 0.0; jump[3] = 0.0 }
         loadedKey = d.ref.key
         buffering = true
         // subtitles once the file is open (every load: a reload drops them)
@@ -298,8 +307,40 @@ fun PlayerScreen(nav: Nav, key: String) {
             paused = p.getString("pause") == "yes"
             buffering = p.getString("paused-for-cache") == "yes" || p.getString("idle-active") == "yes"
             val open = vm.details?.takeIf { it.ref.key == loadedKey }
+            val ended = p.getString("eof-reached") == "yes"
+            val idle = p.getString("idle-active") == "yes"
+            val online = open != null && !open.stream.url.startsWith("file:")
+            if (!ended && !idle && dur > 0) {
+                // where the viewer is: the clock while it moves on by itself (a jump sets it in seekTo / seekBy)
+                val near = kotlin.math.abs(pos - jump[0]) < 3.0
+                jump[5] = if (near || scrubbing || buffering) 0.0 else jump[5] + 1
+                if (!scrubbing && (near || jump[5] > 8)) {
+                    jump[0] = pos
+                    if (jump[1] > 0 && !buffering && !paused && System.currentTimeMillis() - jump[2] > 10_000) jump[1] = 0.0
+                }
+                jump[3] = if (paused) 1.0 else 0.0
+            }
+            jump[4] = if (idle && open != null) jump[4] + 1 else 0.0
+            // not the real end: the site refused / dropped the connection the jump needed (or the file never opened)
+            val falseEnd = online && ((ended && dur > 0 && jump[0] < dur - 8) || jump[4] > 24)
+            if (falseEnd) {
+                val now = System.currentTimeMillis()
+                if (now - jump[2] > 2500) {
+                    jump[2] = now.toDouble()
+                    if (jump[1] < 3) {
+                        if (jump[1] == 0.0) Desktop.toast("The site dropped the video at the jump - picking it up again…")
+                        jump[1] += 1.0
+                        p.set("pause", if (jump[3] == 1.0) "yes" else "no")
+                        load(jump[0].coerceAtLeast(0.0))
+                    } else if (jump[1] == 3.0) {
+                        jump[1] = 4.0
+                        Desktop.toast("The site isn't sending this video right now. Jump again, or reopen it in a moment.")
+                    }
+                }
+                continue
+            }
             if (++n % 20 == 0 && !paused && dur > 0) open?.let { VideoRepo.save(it.ref, (pos * 1000).toLong(), (dur * 1000).toLong()) }
-            if (p.getString("eof-reached") == "yes" && dur > 0 && open != null) {
+            if (ended && dur > 0 && open != null) {
                 VideoRepo.save(open.ref, (dur * 1000).toLong(), (dur * 1000).toLong())
                 val next = vm.neighbour(1)
                 if (next != null && loadedKey == vm.details?.ref?.key) { loadedKey = null; vm.open(next) }
@@ -308,13 +349,16 @@ fun PlayerScreen(nav: Nav, key: String) {
     }
     LaunchedEffect(Unit) { runCatching { keys.requestFocus() } }
 
-    fun seekBy(s: Double) { player?.cmd("seek", s.toString(), "relative+exact") }
+    fun seekBy(s: Double) {
+        jump[0] = (jump[0] + s).coerceIn(0.0, if (dur > 0) dur else Double.MAX_VALUE); if (jump[1] > 3) jump[1] = 0.0
+        player?.cmd("seek", s.toString(), "relative+exact")
+    }
     /** Loop on / off (mpv's loop-file); switched on at the very end, it plays again from the start at once. */
     fun toggleLoop() {
         looping = !looping
         val p = player ?: return
         p.set("loop-file", if (looping) "inf" else "no")
-        if (looping && p.getString("eof-reached") == "yes") { p.cmd("seek", "0", "absolute"); p.set("pause", "no") }
+        if (looping && p.getString("eof-reached") == "yes") { jump[0] = 0.0; p.cmd("seek", "0", "absolute"); p.set("pause", "no") }
         Desktop.toast(if (looping) "Loop on: this video plays again from the start when it ends" else "Loop off")
     }
     fun togglePause() { player?.cmd("cycle", "pause") }
@@ -409,6 +453,7 @@ fun PlayerScreen(nav: Nav, key: String) {
         while (dur <= 0 || pos < 4) delay(500)
         val key = vm.details?.ref?.key
         toggleLoop()
+        jump[0] = dur - 3
         player?.cmd("seek", (dur - 3).toString(), "absolute")
         delay(1500)
         val before = pos
@@ -504,7 +549,7 @@ fun PlayerScreen(nav: Nav, key: String) {
                     (pos * 1000).toLong(), (dur * 1000).toLong(), ((pos + cached) * 1000).toLong(),
                     Modifier.weight(1f).onGloballyPositioned { barBox = it.boundsInWindow() },
                     onDrag = { scrubbing = it }, onScrub = { pos = it / 1000.0 }, onHover = { f, x -> hoverAt(f, x) },
-                    onSeek = { ms -> player?.cmd("seek", (ms / 1000.0).toString(), "absolute+exact"); pos = ms / 1000.0 },
+                    onSeek = { ms -> jump[0] = ms / 1000.0; if (jump[1] > 3) jump[1] = 0.0; player?.cmd("seek", (ms / 1000.0).toString(), "absolute+exact"); pos = ms / 1000.0 },
                 )
                 Text(clock((dur * 1000).toLong()), color = Mc.Text2, fontSize = 12.sp, modifier = Modifier.width(56.dp).padding(start = 8.dp))
             }

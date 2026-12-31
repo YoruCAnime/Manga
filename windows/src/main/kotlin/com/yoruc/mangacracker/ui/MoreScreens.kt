@@ -167,6 +167,12 @@ fun MoreScreen(nav: Nav) {
                 }
             }
         }
+        item {
+            val on by Repo.incognito.collectAsState()
+            Box(Modifier.padding(horizontal = 16.dp)) {
+                SwitchRow("Incognito", on, sub = if (on) "On: nothing you read or watch is written down" else "No history, read marks or stats until you switch it off or restart the app") { Repo.incognito.value = it }
+            }
+        }
         item { MoreRow(Icons.Rounded.History, "History", "Everything you've read") { nav.history() } }
         item { MoreRow(Icons.Rounded.Insights, "Your stats", "Streak, the last 7 days, favourite genres, most read") { nav.stats() } }
         item { MoreRow(Icons.Rounded.PhotoLibrary, "My GIFs & clips", "Every GIF, snapshot and recording you've made") { nav.gallery() } }
@@ -375,7 +381,7 @@ fun SettingsScreen(nav: Nav) {
         item { SectionHeader("Hidden tags") }
         item {
             Column(Modifier.padding(horizontal = 16.dp)) {
-                Text("Titles with these tags never show up. Titles involving minors are always hidden.", color = Mc.Text3, fontSize = 12.5.sp)
+                Text("Titles with these tags never show up. Titles involving minors, teen and school-age tags included, are always hidden.", color = Mc.Text3, fontSize = 12.5.sp)
                 SwitchRow("Hide AI-generated", s.hideAi, sub = "Manga and pictures (not videos) whose title says \"AI generated\" (or [AI]) or that have an AI tag") { v ->
                     Repo.updateSettings { it.copy(hideAi = v) }
                 }
@@ -384,9 +390,6 @@ fun SettingsScreen(nav: Nav) {
                 }
                 SwitchRow("Hide furry", s.hideFurry, sub = "Manga, pictures and videos with a furry / anthro tag or \"furry\" in the title (not animal ears)") { v ->
                     Repo.updateSettings { it.copy(hideFurry = v) }
-                }
-                SwitchRow("Hide teen", s.hideTeen, sub = "Manga, pictures and videos with a teen tag (like HentaiHaven's Teen) or \"teen\" in the title. Loli / shota stay hidden always") { v ->
-                    Repo.updateSettings { it.copy(hideTeen = v) }
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {

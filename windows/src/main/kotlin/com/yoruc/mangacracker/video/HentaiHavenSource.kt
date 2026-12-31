@@ -74,29 +74,29 @@ object HentaiHavenSource : VideoSource {
 
     // ---------- genres + minors filter ----------
 
-    // id|slug|name of the /genres/ page (2026-11-10); "Young Hentai" (67) is left out, "Teen Hentai" (66) follows Settings "Hide teen"
+    // id|slug|name of the /genres/ page (2026-11-10); "Young Hentai" (67) is left out, "Teen Hentai" (66), "School" and "Schoolgirl" too
     private val GENRES = ("2245|3d-hentai|3D Hentai;11709|ahegao|Ahegao;222|anal|Anal;2433|bbw|BBW;133|bdsm|BDSM;11713|big-boobs|Big Boobs;" +
         "11719|big-breasts|Big Breasts;11730|big-tits|Big Tits;11711|blow-job|Blow Job;11720|blowjob|Blowjob;11712|censored|Censored;" +
         "11729|cheating|Cheating;11725|comedy|Comedy;11726|corruption|Corruption;11710|creampie|Creampie;2594|ecchi|Ecchi;11734|elf|Elf;" +
         "11738|erotic-game|Erotic Game;11718|exhibitionism|Exhibitionism;11716|fantasy|Fantasy;2673|femboy|FemBoy;2676|femdom|Femdom;" +
         "165|furry|Furry;229|futanari|Futanari;2582|gender-bender-hentai|Gender Bender;11740|group-sex|Group Sex;11736|gyaru|Gyaru;" +
-        "105|harem|Harem;11721|hd|HD;815|hentai-school|Hentai School;1606|horror|Horror;11743|housewife|Housewife;11735|impregnation|Impregnation;" +
+        "105|harem|Harem;11721|hd|HD;1606|horror|Horror;11743|housewife|Housewife;11735|impregnation|Impregnation;" +
         "64|incest|Incest;11715|masturbation|Masturbation;208|milf|Milf;11733|mind-break|Mind Break;11746|mind-control|Mind Control;" +
         "290|monster|Monster;11741|monster-girl|Monster Girl;11744|netorare|Netorare;11728|ntr|NTR;11717|nudity|Nudity;" +
-        "11727|office-lady|Office Lady;11722|paizuri|Paizuri;103|romance|Romance;11714|school|School;11732|schoolgirl|Schoolgirl;" +
-        "11731|sex-toys|Sex Toys;2627|softcore|Softcore;66|teen-hentai|Teen Hentai;244|tentacle|Tentacle;11742|threesome|Threesome;106|tsundere|Tsundere;" +
+        "11727|office-lady|Office Lady;11722|paizuri|Paizuri;103|romance|Romance;" +
+        "11731|sex-toys|Sex Toys;2627|softcore|Softcore;244|tentacle|Tentacle;11742|threesome|Threesome;106|tsundere|Tsundere;" +
         "2605|umemaro-3d|Umemaro 3D;107|uncensored|Uncensored;11745|virgin|Virgin;104|yaoi|Yaoi;102|yuri|Yuri")
         .split(';').map { it.split('|') }.map { Triple(it[0].toInt(), it[1], it[2]) }
     private val slugById = GENRES.associate { it.first to it.second }
     private val idBySlug = GENRES.associate { it.second to it.first }
 
-    /** The site's genre for young-looking characters, "Young Hentai" (67): never listed, never played. */
-    private val HIDDEN_IDS = setOf(67)
-    private val HIDDEN = setOf("young", "loli", "lolicon", "shota", "shotacon")
+    /** The site's genres for young-looking and school-age characters (Young, Teen, Schoolgirl): never listed, never played. */
+    private val HIDDEN_IDS = setOf(67, 66, 11732)
+    private val HIDDEN = setOf("young", "teen-hentai", "schoolgirl", "loli", "lolicon", "shota", "shotacon")
     /** Series seen with a hidden genre (their episode pages show no genres). */
     private val blockedSlugs = ConcurrentHashMap.newKeySet<String>()
 
-    /** The genre list, minus the ones a Settings switch hides (futanari, furry, teen while switched on). */
+    /** The genre list, minus the ones a Settings switch hides (futanari, furry). */
     override suspend fun genres(): List<Tag> = GENRES.filterNot { Safety.optTag(it.second, ai = false) }.map { Tag(it.second, it.third, "Genre") }
 
     // ---------- lists ----------

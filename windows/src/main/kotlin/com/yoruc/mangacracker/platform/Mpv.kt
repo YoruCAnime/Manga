@@ -62,15 +62,17 @@ object Mpv {
 
     val available: Boolean get() = lib != null
 
-    /** One player drawn into the native window [hwnd]. */
-    class Player(hwnd: Long) {
+    /** One player drawn into the native window [hwnd] ([headless]: no picture, no sound - tests). */
+    class Player(hwnd: Long, headless: Boolean = false) {
         private val l = lib ?: throw IllegalStateException("mpv (libmpv-2.dll) wasn't found")
         private val h: Pointer = l.mpv_create() ?: throw IllegalStateException("mpv didn't start")
         @Volatile private var alive = true
 
         init {
+            if (headless) { opt("vo", "null"); opt("ao", "null") } else {
             opt("wid", hwnd.toString())
             opt("vo", "gpu-next")
+            }
             opt("hwdec", "auto-safe")
             opt("keep-open", "yes")          // stay on the last frame at the end (the app moves on)
             opt("osc", "no")
@@ -83,6 +85,8 @@ object Mpv {
             opt("sub-auto", "no")
             // HLS pieces named .jpg / .png (anime CDNs): ffmpeg refuses odd piece names unless told not to be picky
             opt("demuxer-lavf-o", "extension_picky=0")
+            // a connection that ends early or is refused is opened again where it stopped (not taken for the end)
+            opt("stream-lavf-o", "reconnect=1,reconnect_on_network_error=1,reconnect_on_http_error=%7%429,5xx,reconnect_delay_max=4")
             opt("ytdl", "no")
             opt("audio-client-name", "MangaCracker")
             // test runs (off-screen): never any sound

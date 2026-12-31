@@ -25,11 +25,18 @@ class FlakySiteTest {
         @Volatile var refuseFirst = 0
         @Volatile var cutAt = -1L
         @Volatile var cuts = 0
+        /** bytes a second (0 = as fast as it goes) */
+        @Volatile var rate = 0
+        /** the next requests that are answered 503 */
+        @Volatile var refuseNext = 0
+        /** the next requests that are answered and then sent nothing */
+        @Volatile var silentNext = 0
         val server: HttpServer = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 16).apply {
             executor = java.util.concurrent.Executors.newCachedThreadPool()
             createContext("/v.mp4") { ex ->
                 runCatching {
                     if (hits.incrementAndGet() <= refuseFirst) { ex.sendResponseHeaders(503, -1); ex.close(); return@runCatching }
+                    if (refuseNext > 0) { refuseNext--; ex.sendResponseHeaders(503, -1); ex.close(); return@runCatching }
                     val m = Regex("bytes=(\\d+)-(\\d*)").find(ex.requestHeaders.getFirst("Range").orEmpty())
                     val from = m?.groupValues?.get(1)?.toLong() ?: 0L
                     val to = m?.groupValues?.get(2)?.toLongOrNull() ?: (data.size - 1L)
@@ -43,6 +50,13 @@ class FlakySiteTest {
                         cuts--
                         out.write(data, from.toInt(), (cutAt - from).toInt()); out.flush()
                         ex.close() // the connection just ends, short of what was promised
+                    } else if (silentNext > 0) {
+                        silentNext--
+                        Thread.sleep(120_000); ex.close()
+                    } else if (rate > 0) {
+                        var at = from.toInt(); val end = from.toInt() + n
+                        while (at < end) { val k = minOf(16_384, end - at); out.write(data, at, k); out.flush(); at += k; Thread.sleep(k * 1000L / rate) }
+                        out.close()
                     } else { out.write(data, from.toInt(), n); out.close() }
                 }
             }
@@ -104,6 +118,49 @@ class FlakySiteTest {
             println("[flaky] dead site: ${r.exceptionOrNull()?.message}")
             assertTrue(r.isFailure && "didn't send the video" in r.exceptionOrNull()!!.message!!)
         } finally { dead.server.stop(0) }
+    }
+
+    private fun longSample(): File {
+        val f = File("build/flaky/bars90.mp4").apply { parentFile.mkdirs() }
+        if (!f.isFile) {
+            val p = ProcessBuilder(Avif.ffmpeg!!.path, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=24:duration=90",
+                "-f", "lavfi", "-i", "sine=frequency=440:duration=90", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                "-movflags", "+faststart", f.path).inheritIO().start()
+            assertEquals(0, p.waitFor())
+        }
+        return f
+    }
+
+    /**
+     * The player itself (mpv without a picture) on a slow site: a jump whose new connection is refused, or answered
+     * and then left silent, must go on playing from there instead of taking it for the end of the video.
+     */
+    @Test fun jumpSurvivesARefusingSite() {
+        setup()
+        if (!com.yoruc.mangacracker.platform.Mpv.available) { println("[flaky] no libmpv: skipped"); return }
+        val bytes = longSample().readBytes()
+        for (mode in listOf("fine", "refuse", "silent")) {
+            val site = Site(bytes).apply { rate = 600_000 }
+            val p = com.yoruc.mangacracker.platform.Mpv.Player(0, headless = true)
+            try {
+                p.load(StreamProxy.url("nobody", site.url, single = true))
+                fun waitFor(sec: Int, what: () -> Boolean): Boolean { repeat(sec * 4) { if (what()) return true; Thread.sleep(250) }; return what() }
+                assertTrue("plays", waitFor(20) { (p.getDouble("time-pos") ?: 0.0) > 2.0 })
+                val dur = p.getDouble("duration") ?: 0.0
+                if (mode == "refuse") site.refuseNext = 3 else if (mode == "silent") site.silentNext = 1
+                val t = System.currentTimeMillis()
+                p.cmd("seek", "60", "absolute+exact")
+                val trace = StringBuilder()
+                Thread { runCatching { repeat(40) { Thread.sleep(500); trace.append("%.1f%s%s ".format(p.getDouble("time-pos") ?: -1.0, if (p.getString("pause") == "yes") "P" else "", if (p.getString("eof-reached") == "yes") "E" else "")) } } }.start()
+                val ok = waitFor(70) { (p.getDouble("time-pos") ?: 0.0) > 62.0 || p.getString("eof-reached") == "yes" || p.getString("idle-active") == "yes" }
+                println("[flaky] jump, site $mode: at ${p.getDouble("time-pos")} of $dur after ${System.currentTimeMillis() - t} ms, eof ${p.getString("eof-reached")}, " +
+                    "idle ${p.getString("idle-active")}, pause ${p.getString("pause")}, ${site.hits.get()} requests")
+                val after = (1..6).map { Thread.sleep(1000); "%.1f%s%s".format(p.getDouble("time-pos") ?: -1.0, if (p.getString("pause") == "yes") "P" else "", if (p.getString("eof-reached") == "yes") "E" else "") }
+                println("[flaky] trace $mode: $trace")
+                println("[flaky] jump, site $mode: then $after; relay said ${StreamProxy.lastError}")
+                assertTrue("goes on playing after the jump ($mode)", ok && p.getString("eof-reached") != "yes" && p.getString("pause") != "yes" && (p.getDouble("time-pos") ?: 0.0) > 62.0)
+            } finally { p.destroy(); site.server.stop(0) }
+        }
     }
 
     /** The real file: -Psources=real (frames are counted, nothing is kept). */
