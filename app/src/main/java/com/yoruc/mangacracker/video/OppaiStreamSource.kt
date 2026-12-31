@@ -48,8 +48,13 @@ object OppaiStreamSource : VideoSource {
 
     override suspend fun genres(): List<Tag> = GENRES.map { Tag(it, it, "Genre") }
 
+    /** A card's id: the <slug> of its /watch/<slug> link (the cards carried it as data-folder until 2026-12). */
+    private fun slugOf(a: Element): String = a.attr("data-folder").ifEmpty {
+        runCatching { java.net.URLDecoder.decode(a.attr("href").substringAfter("/watch/", "").substringBefore('/').substringBefore('?').replace("+", "%2B"), "UTF-8") }.getOrDefault("")
+    }
+
     private fun card(a: Element): VideoRef? {
-        val folder = a.attr("data-folder").ifEmpty { return null }
+        val folder = slugOf(a).ifEmpty { return null }
         if (folder in denied) return null
         val href = a.attr("abs:href").substringBefore("/from/")
         val series = a.selectFirst("p.episode-title")?.text().orEmpty()
@@ -84,7 +89,7 @@ object OppaiStreamSource : VideoSource {
             "studios" to "", "order" to order, "page" to page.toString(), "limit" to "15", "character_filters" to "{}",
         ))
         val total = doc.selectFirst(".results-num")?.text()?.trim()?.toIntOrNull() ?: 0
-        val items = doc.select("a.episode[data-folder]").mapNotNull { card(it) }
+        val items = doc.select("a.episode[href*='/watch/']").mapNotNull { card(it) }.distinctBy { it.id }
         return VideoPage(items, page * 15 < total)
     }
 
@@ -98,7 +103,7 @@ object OppaiStreamSource : VideoSource {
                     post(mapOf("text" to "", "tags" to tag, "blacklist" to "", "studios" to "", "order" to "recent",
                         "page" to page.toString(), "limit" to "15", "character_filters" to "{}"))
                 }.getOrNull() ?: break
-                val f = doc.select("a.episode[data-folder]").map { it.attr("data-folder") }
+                val f = doc.select("a.episode[href*='/watch/']").map { slugOf(it) }.filter { it.isNotEmpty() }
                 denied += f
                 val total = doc.selectFirst(".results-num")?.text()?.trim()?.toIntOrNull() ?: 0
                 if (f.isEmpty() || page * 15 >= total) break
@@ -148,13 +153,30 @@ object OppaiStreamSource : VideoSource {
                 }
             }
         }
+        var sub = doc.selectFirst("track#sub-en[src], track[kind=subtitles][src]")?.attr("abs:src")
         if (stream.isEmpty()) {
-            val folder = Regex("var folder = \"([^\"]+)\"").find(doc.html())?.groupValues?.get(1) ?: ref.id
-            val res = Regex("var res = \"([^\"]+)\"").find(doc.html())?.groupValues?.get(1).orEmpty()
-            stream = "$baseUrl/videos/${java.net.URLEncoder.encode(folder, "UTF-8").replace("+", "%20")}/ep." + if ("4k-1" in res) "mp4" else "webm"
+            // the player's own variables (js/watch.js builds the address from them)
+            val html = doc.html()
+            fun v(name: String) = Regex("var $name = \"([^\"]*)\"").find(html)?.groupValues?.get(1).orEmpty().replace("\\/", "/")
+            val folder = v("folder").ifEmpty { ref.id }
+            val base = v("storageBase").ifEmpty { "https://s1.myspacecat.pictures" } + "/" +
+                folder.split('/').joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20").replace("%7E", "~") }
+            val res = v("res")
+            if (Regex("var layout = 2\\b").containsMatchIn(html)) {
+                // new layout: one HLS list per resolution; the one the site keeps for members (lockedRes) is not ours to take
+                val locked = v("lockedRes")
+                val list = Regex("var resList = \\[([^\\]]*)]").find(html)?.groupValues?.get(1).orEmpty().split(',').map { it.trim().trim('"') }.filter { it.isNotEmpty() }
+                val open = list.filter { it != locked && it != "4k" }
+                val pick = listOf("1080", "720", "480").firstOrNull { it in open } ?: open.firstOrNull()
+                    ?: throw SourceException("Oppai.stream keeps this video for its members")
+                val nn = (v("ep").toIntOrNull() ?: ref.episode.toIntOrNull() ?: 1).coerceAtLeast(1).toString().padStart(2, '0')
+                stream = "$base/${pick}p/dash$nn/master.m3u8"
+                if (sub == null) sub = "$base/en_$nn.ass"
+            } else {
+                stream = "$base/ep." + if ("4k-1" in res) "mp4" else "webm"
+            }
         }
-        val sub = doc.selectFirst("track#sub-en[src], track[kind=subtitles][src]")?.attr("abs:src")
-        val eps = doc.select("div.all-episodes a.episode[data-folder]").mapNotNull { card(it) }
+        val eps = doc.select("div.all-episodes a.episode[href*='/watch/']").mapNotNull { card(it) }.distinctBy { it.id }
             .sortedBy { episodeNumber(it.episode) }
         val title = doc.selectFirst("h1#episode-title")?.text().orEmpty()
         val me = ref.copy(
@@ -163,7 +185,7 @@ object OppaiStreamSource : VideoSource {
         )
         val d = VideoDetails(
             ref = me,
-            stream = VideoStream(stream, if (stream.endsWith(".mp4")) "mp4" else "webm", listOfNotNull(sub?.let { VideoSub(it, "en", "English") })),
+            stream = VideoStream(stream, if (stream.endsWith(".m3u8")) "hls" else if (stream.endsWith(".mp4")) "mp4" else "webm", listOfNotNull(sub?.let { VideoSub(it, "en", "English") })),
             episodes = eps.ifEmpty { listOf(me) }.let { l -> if (l.none { it.id == me.id }) (l + me).sortedBy { episodeNumber(it.episode) } else l },
             tags = tags,
             description = doc.selectFirst("#episode-description p.s5")?.text().orEmpty(),
