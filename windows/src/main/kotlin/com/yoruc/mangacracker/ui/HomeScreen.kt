@@ -74,14 +74,6 @@ class HomeVM : ViewModel() {
     val rows = androidx.compose.runtime.mutableStateMapOf<String, List<MangaRef>>()
     val rowErrors = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
 
-    init {
-        loadRecs(false)
-        // a gentle check for new chapters when the app opens (at most every 2 hours)
-        if (System.currentTimeMillis() - Repo.settings.value.lastLibraryCheck > 2 * 3600_000L && Repo.library.value.isNotEmpty()) {
-            viewModelScope.launch { runCatching { UpdateWorker.checkLibrary() } }
-        }
-    }
-
     fun loadRecs(force: Boolean) {
         recsLoading = true
         viewModelScope.launch {
@@ -127,6 +119,15 @@ class HomeVM : ViewModel() {
     }
 
     private val asked = HashSet<String>()
+
+    // last of the fields: loadRecs can run straight through (list still in memory) and reads the ones above
+    init {
+        loadRecs(false)
+        // a gentle check for new chapters when the app opens (at most every 2 hours)
+        if (System.currentTimeMillis() - Repo.settings.value.lastLibraryCheck > 2 * 3600_000L && Repo.library.value.isNotEmpty()) {
+            viewModelScope.launch { runCatching { UpdateWorker.checkLibrary() } }
+        }
+    }
 
     /** A source's row loads when it first scrolls into view (not every site at once when the app opens). */
     fun showRow(src: Source) { if (asked.add(src.id)) loadRow(src) }

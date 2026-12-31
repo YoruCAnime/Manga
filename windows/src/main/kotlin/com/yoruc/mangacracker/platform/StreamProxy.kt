@@ -28,6 +28,13 @@ object StreamProxy {
         "-reconnect_delay_max", "4", "-rw_timeout", "30000000")
     /** How often one answer may be picked up again in a row. */
     private const val RESUME_TRIES = 5
+    /** How often a request the site refuses (429 / 5xx) or doesn't answer is asked again before the player hears of it. */
+    private const val OPEN_TRIES = 5
+    /** A video file read by one player ([url] with single): the newest request for it is the only one kept going. */
+    private class Reader { @Volatile var stopped = false; @Volatile var call: okhttp3.Call? = null }
+    private val readers = java.util.concurrent.ConcurrentHashMap<String, Reader>()
+    /** the same client, but a site that sends nothing for 8 s counts as stalled (the read is picked up again) */
+    private val impatient = java.util.concurrent.ConcurrentHashMap<okhttp3.OkHttpClient, okhttp3.OkHttpClient>()
     private var server: HttpServer? = null
     private var port = 0
     @Volatile var maxHeight = 0
@@ -45,10 +52,13 @@ object StreamProxy {
         server = s; port = s.address.port
     }
 
-    /** The relay URL mpv opens for [url] of video source [sourceId]. */
-    fun url(sourceId: String, url: String): String {
+    /**
+     * The relay URL mpv opens for [url] of video source [sourceId]. [single]: one video file read by one player (a
+     * new request for it means the player jumped, so what was still being fetched for the old spot is dropped at once).
+     */
+    fun url(sourceId: String, url: String, single: Boolean = false): String {
         start()
-        return "http://127.0.0.1:$port/p?s=${enc(sourceId)}&u=${enc(url)}"
+        return "http://127.0.0.1:$port/p?s=${enc(sourceId)}&u=${enc(url)}" + if (single) "&m=1" else ""
     }
 
     private fun enc(s: String) = URLEncoder.encode(s, Charsets.UTF_8)
@@ -80,9 +90,44 @@ object StreamProxy {
         val src = VideoSources.byId(sourceId)
         // the source's own client (cookies, keys, re-unlock) as it is: forcing HTTP/1.1 made Cloudflare challenge
         // MuchoHentai's key requests. (Record / GIF of plain MP4s go to ffmpeg directly, see [ffmpegInput].)
-        val client = src?.playerClient ?: Http.imageClient
+        val base = src?.playerClient ?: Http.imageClient
         val headers = buildMap { ex.requestHeaders.getFirst("Range")?.let { put("Range", it) } }
-        client.newCall(Http.request(url, headers)).execute().use { r ->
+        // one player's video file: a new request means it jumped, so the old spot's fetch (and its connection to the
+        // site, which may allow only a few) ends now instead of when its next write fails
+        val rd = if (q["m"] == "1") Reader() else null
+        val key = "$sourceId|$url"
+        if (rd != null) readers.put(key, rd)?.let { old -> old.stopped = true; old.call?.cancel() }
+        val client = if (rd == null) base else impatient.getOrPut(base) { base.newBuilder().readTimeout(8, java.util.concurrent.TimeUnit.SECONDS).build() }
+        try { relay(ex, client, url, sourceId, headers, rd) } finally { if (rd != null) readers.remove(key, rd) }
+    }
+
+    /**
+     * The site's answer to [url]. A refusal (429 "too many requests", a 5xx) or no answer is asked again a few times,
+     * calmly: a player given such an answer for the connection a jump needs takes it for the end of the video.
+     */
+    private fun open(client: okhttp3.OkHttpClient, url: String, headers: Map<String, String>, rd: Reader?): okhttp3.Response {
+        var n = 0
+        while (true) {
+            if (rd?.stopped == true) throw IOException("the player moved on")
+            val call = client.newCall(Http.request(url, headers))
+            rd?.call = call
+            val r = try { call.execute() } catch (e: IOException) {
+                if (rd?.stopped == true || ++n >= OPEN_TRIES) throw e
+                Thread.sleep(400L * n); continue
+            }
+            if ((r.code == 429 || r.code in 500..599) && ++n < OPEN_TRIES) { r.close(); Thread.sleep(400L * n); continue }
+            // answered, but then sends nothing (the first byte never comes): the same as no answer
+            if (r.isSuccessful) try { r.body?.source()?.request(1) } catch (e: IOException) {
+                r.close()
+                if (rd?.stopped == true || ++n >= OPEN_TRIES) throw e
+                Thread.sleep(400L * n); continue
+            }
+            return r
+        }
+    }
+
+    private fun relay(ex: HttpExchange, client: okhttp3.OkHttpClient, url: String, sourceId: String, headers: Map<String, String>, rd: Reader?) {
+        open(client, url, headers, rd).use { r ->
             val type = r.header("Content-Type").orEmpty()
             val body = r.body ?: run { ex.sendResponseHeaders(r.code, -1); ex.close(); return }
             val isPlaylist = "mpegurl" in type.lowercase() || url.substringBefore('?').endsWith(".m3u8")
@@ -110,8 +155,8 @@ object StreamProxy {
             val canResume = r.isSuccessful && len > 0 && (r.code == 206 || r.header("Accept-Ranges").equals("bytes", true))
             val start = r.header("Content-Range")?.let { Regex("bytes (\\d+)-").find(it)?.groupValues?.get(1)?.toLongOrNull() } ?: 0L
             ex.responseBody.use { out ->
-                copyResuming(body.byteStream(), out, len, canResume) { sent ->
-                    client.newCall(Http.request(url, mapOf("Range" to "bytes=${start + sent}-${start + len - 1}"))).execute()
+                copyResuming(body.byteStream(), out, len, canResume, { rd?.stopped == true }) { sent ->
+                    client.newCall(Http.request(url, mapOf("Range" to "bytes=${start + sent}-${start + len - 1}"))).also { rd?.call = it }.execute()
                 }
             }
         }
@@ -120,9 +165,9 @@ object StreamProxy {
     /**
      * [first] into [out] ([len] bytes, -1 = unknown). A site that stops early or fails is asked again ([reopen] gets the
      * bytes sent so far) up to [RESUME_TRIES] times in a row; only a real part (206) is used. A player that went away
-     * (a write that fails) ends it at once.
+     * (a write that fails, or [stopped]) ends it at once.
      */
-    internal fun copyResuming(first: InputStream, out: OutputStream, len: Long, canResume: Boolean, reopen: (Long) -> okhttp3.Response) {
+    internal fun copyResuming(first: InputStream, out: OutputStream, len: Long, canResume: Boolean, stopped: () -> Boolean = { false }, reopen: (Long) -> okhttp3.Response) {
         val buf = ByteArray(64 * 1024)
         var input = first
         var open: okhttp3.Response? = null
@@ -130,11 +175,12 @@ object StreamProxy {
         var tries = 0
         try {
             while (len < 0 || sent < len) {
-                val n = try { input.read(buf) } catch (e: IOException) { if (canResume) -1 else throw e }
+                val n = try { input.read(buf) } catch (e: IOException) { if (canResume && !stopped()) -1 else throw e }
                 if (n > 0) { out.write(buf, 0, n); sent += n; tries = 0; continue }
                 if (n < 0 && len < 0) return
                 if (!canResume || ++tries > RESUME_TRIES) throw IOException("the site stopped sending at byte $sent of $len")
                 Thread.sleep(700L * tries)
+                if (stopped()) throw IOException("the player moved on")
                 open?.close()
                 open = runCatching { reopen(sent) }.getOrNull()
                 input = open?.takeIf { it.code == 206 }?.body?.byteStream() ?: InputStream.nullInputStream()

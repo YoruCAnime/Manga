@@ -29,6 +29,8 @@ object Safety {
 
     /** Mainstream manga sources, where SOFT words only count on 18+ titles. */
     private val MAINSTREAM = setOf("atsu", "comix", "jestful")
+    /** Ordinary manga sites on top of [MAINSTREAM]: there a "teen" in a title only counts on 18+ titles. */
+    private val ORDINARY = MAINSTREAM + setOf("mangadex", "weebcentral", "mangapill")
     private val ADULT_MARKS = setOf("adult", "hentai", "smut", "pornographic", "erotica", "rating:e", "rating:q", "rating:explicit", "rating:questionable")
 
     @Volatile var userHidden: Set<String> = emptySet()
@@ -67,26 +69,32 @@ object Safety {
     fun isFurryTag(tag: String): Boolean = FURRY_TAG.containsMatchIn(norm(tag))
 
     /**
-     * Settings "Hide teen" (off by default): the sites' "teen" tags and categories (HentaiHaven's "Teen Hentai") and
-     * "teen" in a title. Loli / shota and the other minors' tags are not part of it: [HARD] hides them always.
+     * Teen and school-age tags, and "teen" in a title: always hidden on 18+ sources and 18+ titles, never a setting.
+     * teen, teens, teenage, teenaged, teenager(s) as a whole word ("eighteen", "canteen" don't count).
      */
-    @Volatile var hideTeen: Boolean = false
-
-    /** teen, teens, teenage, teenaged, teenager(s) as a whole word ("eighteen", "canteen" don't count). */
     private val TEEN = Regex("\\bteen(?:s|age|aged|ager|agers)?\\b", RegexOption.IGNORE_CASE)
+    /** "Teens' Love" is the name of a genre about grown women. */
+    private val TEENS_LOVE = Regex("\\bteens['’]?\\s+love\\b", RegexOption.IGNORE_CASE)
+    private val SCHOOL_AGE = setOf(
+        "schoolgirl", "schoolgirls", "school girl", "school girls", "schoolboy", "schoolboys", "school boy", "school boys",
+        "high school student", "high school students", "high schooler", "high school girl", "middle school", "middle school student",
+        "middle schooler", "junior high", "junior high school", "junior high student",
+    )
 
-    fun isTeenTag(tag: String): Boolean = TEEN.containsMatchIn(norm(tag))
+    private fun teenWord(s: String) = TEEN.containsMatchIn(TEENS_LOVE.replace(s, " "))
+    fun isTeenTag(tag: String): Boolean = norm(tag).let { it in SCHOOL_AGE || teenWord(it) }
+    fun isTeenTitle(title: String): Boolean = teenWord(title)
+    private fun ordinary(source: String, tags: Collection<String>) = source in ORDINARY && !isAdult(tags)
 
     /** A tag hidden by one of the switches. [ai] = false for videos (the AI switch is for reading only). */
     fun optTag(tag: String, ai: Boolean = true): Boolean =
-        (ai && hideAi && isAiTag(tag)) || (hideFuta && isFutaTag(tag)) || (hideFurry && isFurryTag(tag)) || (hideTeen && isTeenTag(tag))
+        (ai && hideAi && isAiTag(tag)) || (hideFuta && isFutaTag(tag)) || (hideFurry && isFurryTag(tag))
 
     /** A title hidden by one of the switches (the same words as the tags, plus AI's own title phrases). */
     fun optTitle(title: String, ai: Boolean = true): Boolean =
-        (ai && hideAi && isAiTitle(title)) || (hideFuta && FUTA_TITLE.containsMatchIn(title)) || (hideFurry && FURRY_TITLE.containsMatchIn(title)) ||
-            (hideTeen && TEEN.containsMatchIn(title))
+        (ai && hideAi && isAiTitle(title)) || (hideFuta && FUTA_TITLE.containsMatchIn(title)) || (hideFurry && FURRY_TITLE.containsMatchIn(title))
 
-    /** What a switch hides a title for ("AI-generated", "futanari", "furry", "teen"), for the title page's message; null if none. */
+    /** What a switch hides a title for ("AI-generated", "futanari", "furry"), for the title page's message; null if none. */
     fun switchReason(d: MangaDetails): String? {
         val titles = listOf(d.ref.title) + d.altTitles
         val tags = d.genres + d.ref.tags + d.tagGroups.flatMap { it.tags }
@@ -94,7 +102,6 @@ object Safety {
             hideAi && (titles.any { isAiTitle(it) } || tags.any { isAiTag(it) }) -> "AI-generated"
             hideFuta && (titles.any { FUTA_TITLE.containsMatchIn(it) } || tags.any { isFutaTag(it) }) -> "futanari"
             hideFurry && (titles.any { FURRY_TITLE.containsMatchIn(it) } || tags.any { isFurryTag(it) }) -> "furry"
-            hideTeen && (titles.any { TEEN.containsMatchIn(it) } || tags.any { isTeenTag(it) }) -> "teen"
             else -> null
         }
     }
@@ -103,21 +110,27 @@ object Safety {
         tag.substringAfter(':').lowercase().replace('_', ' ').replace('-', ' ').replace(Regex("\\s+"), " ").trim()
 
     /** For tag pickers: never offer any of these. */
-    fun isMinorTag(tag: String): Boolean = norm(tag).let { it in HARD || it in SOFT }
+    fun isMinorTag(tag: String): Boolean = norm(tag).let { it in HARD || it in SOFT } || isTeenTag(tag)
 
     private fun isAdult(tags: Collection<String>) = tags.any { t -> t.lowercase() in ADULT_MARKS || norm(t) in ADULT_MARKS }
 
     fun blocked(tags: Collection<String>, source: String = ""): Boolean {
         val strictSoft = source !in MAINSTREAM || isAdult(tags)
+        val strictTeen = !ordinary(source, tags)
         return tags.any { t ->
             val n = norm(t)
-            n in HARD || n in userHidden || (strictSoft && n in SOFT) || optTag(t)
+            n in HARD || n in userHidden || (strictSoft && n in SOFT) || (strictTeen && isTeenTag(t)) || optTag(t)
         }
     }
 
-    fun blocked(ref: MangaRef): Boolean = blocked(ref.tags, ref.source) || optTitle(ref.title)
+    fun blocked(ref: MangaRef): Boolean = blocked(ref.tags, ref.source) || optTitle(ref.title) ||
+        (!ordinary(ref.source, ref.tags) && isTeenTitle(ref.title))
 
-    fun blocked(d: MangaDetails): Boolean = blocked(d.genres + d.ref.tags + d.tagGroups.flatMap { it.tags }, d.ref.source) || switchReason(d) != null
+    fun blocked(d: MangaDetails): Boolean {
+        val tags = d.genres + d.ref.tags + d.tagGroups.flatMap { it.tags }
+        return blocked(tags, d.ref.source) || switchReason(d) != null ||
+            (!ordinary(d.ref.source, tags) && (listOf(d.ref.title) + d.altTitles).any { isTeenTitle(it) })
+    }
 
     /** Hidden only because it is AI made (for the title page's message). */
     fun isAi(d: MangaDetails): Boolean = hideAi &&

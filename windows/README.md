@@ -16,7 +16,7 @@ version is just unzipped over the old folder.
 
 ## Using it
 
-Start it from MangaCracker.exe (or your shortcut). The title bar shows the version (MangaCracker 1.6.0).
+Start it from MangaCracker.exe (or your shortcut). The title bar shows the version (MangaCracker 1.6.2).
 
 - **Left rail**: Home, Library, Browse, Videos, Music, Updates, More (the phone's bottom bar).
 - **Going back**: Esc, Alt+←, the mouse's back button, or the ← arrows. **F11** = full screen.
@@ -41,6 +41,9 @@ Start it from MangaCracker.exe (or your shortcut). The title bar shows the versi
 - **New in 1.5.0**: reading sources Omega Scans, Manga District, 8muses, Multporn (a new *Comics 18+* shelf in Browse)
   and wnacg (Chinese-language galleries); video sources Hentai AHO, Hentai Play and Gogoanime. Oppai Stream works again
   after the site was rebuilt. A site that turns a whole country away says so ("turn your VPN on") instead of an error code.
+- **New in 1.6.2**: a jump in a video no longer lands on the end and stops when the site refuses or drops the new
+  connection (plain MP4 sites such as Hentaigasm): the app asks again, and picks the video up where you were.
+- **New in 1.6.1**: Incognito (More, or the reader's settings), the next chapter is fetched earlier, tag update.
 - **New in 1.6.0**: the four looks above (section titles carry a small two-colour mark, picked pills glow in the
   look's two colours, covers are rounder); reading sources **HentaiEra** (Doujinshi 18+), **MangaPill** and
   **Weeb Central** (Manga); video sources **Hentai World** (new releases, most viewed, search, 108 tags) and **Hentai Stream** (about 1,500 series, 517 genres), both

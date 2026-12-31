@@ -188,6 +188,7 @@ object Tabs {
         }
         placeName = place
         val r = when {
+            Repo.incognito.value -> null
             p.startsWith("details/") -> detailsRoute(key)
             p.startsWith("reader/") -> readerRoute(key, chapter, grid)
             p.startsWith("player/") -> playerRoute(key)

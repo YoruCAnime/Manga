@@ -100,7 +100,7 @@ object VideoSources {
 
     /** The groups of the Videos tab, in order. */
     val categories = listOf("Anime", "Hentai", "Music videos", "3D & animations", "Live action")
-    private val anime = setOf("anikoto", "animeheaven", "animepahe", "allanime", "anitaku", "gogoanime")
+    internal val anime = setOf("anikoto", "animeheaven", "animepahe", "allanime", "anitaku", "gogoanime")
     private val music = setOf("hmvmania", "iwara")
     private val threeD = setOf("nsfwr34", "porcore", "sfmcompile", "rule34video")
     private val live = setOf("xvideos", "xnxx", "spankbang", "missav", "supjav", "javguru")
@@ -124,15 +124,18 @@ object VideoSafety {
 
     fun badText(s: String): Boolean = WORDS.containsMatchIn(s)
 
-    /** Settings "Hide futanari" / "Hide furry" / "Hide teen" (not the AI switch: that one is for reading only). */
+    /** Settings "Hide futanari" / "Hide furry" (not the AI switch: that one is for reading only). */
     private fun switched(r: VideoRef): Boolean =
         Safety.optTitle(r.title, ai = false) || Safety.optTitle(r.series, ai = false) || r.tags.any { Safety.optTag(it, ai = false) }
 
-    fun blocked(r: VideoRef): Boolean = badText(r.title) || badText(r.series) || r.tags.any { badTag(it) } || switched(r)
+    /** "teen" in a title, on every site but the ordinary anime ones (their tags are checked by [badTag]). */
+    private fun teen(r: VideoRef): Boolean = r.source !in VideoSources.anime && (Safety.isTeenTitle(r.title) || Safety.isTeenTitle(r.series))
+
+    fun blocked(r: VideoRef): Boolean = teen(r) || badText(r.title) || badText(r.series) || r.tags.any { badTag(it) } || switched(r)
 
     fun check(d: VideoDetails) {
-        if (badText(d.ref.title) || badText(d.ref.series) || (d.ref.tags + d.tags).any { badTag(it) }) throw SourceException("This video is hidden")
-        if (switched(d.ref) || d.tags.any { Safety.optTag(it, ai = false) }) throw SourceException("This video has a kind you've hidden in Settings (futanari / furry / teen)")
+        if (teen(d.ref) || badText(d.ref.title) || badText(d.ref.series) || (d.ref.tags + d.tags).any { badTag(it) }) throw SourceException("This video is hidden")
+        if (switched(d.ref) || d.tags.any { Safety.optTag(it, ai = false) }) throw SourceException("This video has a kind you've hidden in Settings (futanari / furry)")
     }
 }
 
